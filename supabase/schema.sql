@@ -16,8 +16,12 @@ create table if not exists public.rooms (
   phase_ends_at timestamptz,
   shared_template_id text,
   current_meme_index integer not null default 0,
+  disabled_templates jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now()
 );
+
+-- Falls die Tabelle schon existiert, Spalte nachrüsten:
+alter table public.rooms add column if not exists disabled_templates jsonb not null default '[]'::jsonb;
 
 -- 2. Spieler in einem Raum
 create table if not exists public.players (

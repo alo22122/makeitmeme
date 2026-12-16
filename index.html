@@ -146,13 +146,14 @@
         </div>
       </div>
 
-      <!-- Vorlagen-Manager (Upload & GIFs) -->
+      <!-- Vorlagen-Manager (Kategorien, Aktivieren/Deaktivieren, Upload & GIFs) -->
       <div class="card" style="margin-top: 18px;">
         <div class="card-head">
-          <h2>🖼️ Meme-Vorlagen &amp; eigene Uploads (<span id="template-count">10</span>)</h2>
+          <h2>🖼️ Meme-Vorlagen &amp; Kategorien</h2>
+          <span id="template-count" class="badge badge-ok">24 / 24 aktiv</span>
         </div>
         <p class="muted-text">
-          Lade eigene Bilder/Fotos hoch oder füge externe Bild- &amp; GIF-Links für diese Runde hinzu!
+          Wähle Kategorien aus, aktiviere/deaktiviere einzelne Vorlagen per Klick oder lade eigene Bilder &amp; GIFs hoch!
         </p>
 
         <div class="upload-bar">
@@ -165,6 +166,14 @@
             <input id="input-external-url" class="input" type="url" placeholder="https://... (Bild- oder GIF-Link einfügen)" />
             <input id="input-external-name" class="input" type="text" maxlength="28" placeholder="Name (optional)" style="max-width: 170px;" />
             <button id="btn-add-external-url" class="btn btn-accent" type="button">➕ Hinzufügen</button>
+          </div>
+        </div>
+
+        <div class="category-toolbar">
+          <div id="template-category-tabs" class="category-tabs"></div>
+          <div id="category-bulk-actions" class="category-bulk-actions">
+            <button id="btn-enable-category" class="btn btn-sm btn-ghost" type="button">✅ Kategorie an</button>
+            <button id="btn-disable-category" class="btn btn-sm btn-danger" type="button">🚫 Kategorie aus</button>
           </div>
         </div>
 

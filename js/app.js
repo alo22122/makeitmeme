@@ -1,5 +1,5 @@
 import { supabase, testSupabaseConnection } from "./supabase-client.js";
-import { BUILTIN_TEMPLATES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js";
 
 // ==================== STATE ====================
 const state = {
@@ -18,6 +18,7 @@ const state = {
   rerollsLeft: 1,
   submittedThisRound: false,
   buddyUsedThisRound: false,
+  activeCategory: "all",
 };
 
 function getOrCreatePlayerId() {
@@ -59,10 +60,21 @@ function getAllTemplates() {
     ...state.customTemplates.map((t) => ({
       id: t.id,
       name: t.name,
+      category: "custom",
       imageUrl: t.image_url,
       isCustom: true,
     })),
   ];
+}
+
+function getDisabledSet() {
+  const arr = Array.isArray(state.room?.disabled_templates) ? state.room.disabled_templates : [];
+  return new Set(arr);
+}
+
+function getEnabledTemplates() {
+  const disabled = getDisabledSet();
+  return getAllTemplates().filter((t) => !disabled.has(t.id));
 }
 
 function isHost() {
@@ -146,9 +158,11 @@ function bindEvents() {
   $("select-time").addEventListener("change", updateHostSettings);
   $("btn-start-game").addEventListener("click", handleStartGame);
 
-  // Template uploads
+  // Template uploads & category toggles
   $("input-upload-template").addEventListener("change", handleFileUpload);
   $("btn-add-external-url").addEventListener("click", handleAddExternalUrl);
+  $("btn-enable-category").addEventListener("click", () => setCategoryEnabled(true));
+  $("btn-disable-category").addEventListener("click", () => setCategoryEnabled(false));
 
   // Editor
   $("input-top-text").addEventListener("input", updateEditorPreview);
@@ -486,18 +500,98 @@ function renderLobby() {
 
 function renderTemplateGallery() {
   const all = getAllTemplates();
-  $("template-count").textContent = all.length;
+  const disabled = getDisabledSet();
+  const enabledCount = all.filter((t) => !disabled.has(t.id)).length;
+
+  const countBadge = $("template-count");
+  countBadge.textContent = `${enabledCount} / ${all.length} aktiv`;
+  countBadge.className = `badge ${enabledCount > 0 ? "badge-ok" : "badge-warn"}`;
+
+  // Category tabs
+  const tabsEl = $("template-category-tabs");
+  tabsEl.innerHTML = "";
+  TEMPLATE_CATEGORIES.forEach((cat) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `cat-tab ${state.activeCategory === cat.id ? "active" : ""}`;
+    btn.textContent = cat.label;
+    btn.addEventListener("click", () => {
+      state.activeCategory = cat.id;
+      renderTemplateGallery();
+    });
+    tabsEl.appendChild(btn);
+  });
+
+  $("category-bulk-actions").classList.toggle("hidden", !isHost());
+
+  const filtered = state.activeCategory === "all"
+    ? all
+    : all.filter((t) => t.category === state.activeCategory);
+
   const gal = $("lobby-template-gallery");
   gal.innerHTML = "";
-  all.forEach((t) => {
+  if (filtered.length === 0) {
+    gal.innerHTML = `<p class="muted-text">Noch keine Vorlagen in dieser Kategorie.</p>`;
+    return;
+  }
+
+  filtered.forEach((t) => {
+    const isOff = disabled.has(t.id);
     const card = document.createElement("div");
-    card.className = "template-thumb";
+    card.className = `template-thumb ${isOff ? "disabled" : ""} ${isHost() ? "clickable" : ""}`;
+    card.title = isHost() ? "Klicken zum Aktivieren/Deaktivieren" : t.name;
     card.innerHTML = `
+      <span class="template-status-pill">${isOff ? "Aus" : "Aktiv"}</span>
       <img src="${escapeHtml(t.imageUrl)}" alt="${escapeHtml(t.name)}" loading="lazy" />
-      <div class="template-thumb-name" title="${escapeHtml(t.name)}">${t.isCustom ? "⭐ " : ""}${escapeHtml(t.name)}</div>
+      <div class="template-thumb-name">${t.isCustom ? "⭐ " : ""}${escapeHtml(t.name)}</div>
     `;
+    if (isHost()) {
+      card.addEventListener("click", () => toggleTemplateEnabled(t.id));
+    }
     gal.appendChild(card);
   });
+}
+
+async function saveDisabledTemplates(nextSet) {
+  const arr = Array.from(nextSet);
+  state.room.disabled_templates = arr;
+  renderTemplateGallery();
+
+  if (!state.isDemo) {
+    const { error } = await supabase
+      .from("rooms")
+      .update({ disabled_templates: arr })
+      .eq("id", state.room.id);
+    if (error && error.message?.includes("disabled_templates")) {
+      toast("Hinweis: Führe das aktualisierte schema.sql in Supabase aus, um Vorlagen-Filter für alle zu speichern.", "error");
+    }
+  }
+}
+
+async function toggleTemplateEnabled(templateId) {
+  if (!isHost()) return;
+  const disabled = getDisabledSet();
+  if (disabled.has(templateId)) {
+    disabled.delete(templateId);
+  } else {
+    disabled.add(templateId);
+  }
+  await saveDisabledTemplates(disabled);
+}
+
+async function setCategoryEnabled(enable) {
+  if (!isHost()) return;
+  const all = getAllTemplates();
+  const targets = state.activeCategory === "all"
+    ? all
+    : all.filter((t) => t.category === state.activeCategory);
+
+  const disabled = getDisabledSet();
+  targets.forEach((t) => {
+    if (enable) disabled.delete(t.id);
+    else disabled.add(t.id);
+  });
+  await saveDisabledTemplates(disabled);
 }
 
 async function updateHostSettings() {
@@ -606,12 +700,17 @@ async function handleStartGame() {
     toast("Mindestens 2 Spieler nötig! (Oder nutze Solo-Test mit Bots)", "error");
     return;
   }
+  if (getEnabledTemplates().length === 0) {
+    toast("Bitte aktiviere mindestens 1 Meme-Vorlage!", "error");
+    return;
+  }
 
   await startRound(1);
 }
 
 async function startRound(roundNum) {
-  const all = getAllTemplates();
+  const pool = getEnabledTemplates();
+  const all = pool.length > 0 ? pool : getAllTemplates();
   const shared = all[Math.floor(Math.random() * all.length)];
   const endsAt = state.room.round_time > 0
     ? new Date(Date.now() + state.room.round_time * 1000).toISOString()
@@ -646,7 +745,8 @@ async function startRound(roundNum) {
 }
 
 function generateBotMemes(roundNum, sharedTemplate) {
-  const all = getAllTemplates();
+  const pool = getEnabledTemplates();
+  const all = pool.length > 0 ? pool : getAllTemplates();
   state.players
     .filter((p) => p.id.startsWith("bot-"))
     .forEach((bot) => {
@@ -672,7 +772,8 @@ function initCreatePhase() {
   state.submittedThisRound = false;
   state.rerollsLeft = state.room.mode === "relaxed" ? 99 : 1;
 
-  const all = getAllTemplates();
+  const pool = getEnabledTemplates();
+  const all = pool.length > 0 ? pool : getAllTemplates();
   if (state.room.mode === "same_meme" && state.room.shared_template_id) {
     state.assignedTemplate = all.find((t) => t.id === state.room.shared_template_id) || all[0];
     $("btn-reroll-template").classList.add("hidden");
@@ -734,7 +835,9 @@ function handleRerollTemplate() {
     toast("Du hast deine Vorlage in dieser Runde schon einmal getauscht!", "error");
     return;
   }
-  const all = getAllTemplates().filter((t) => t.id !== state.assignedTemplate?.id);
+  const pool = getEnabledTemplates();
+  const base = pool.length > 0 ? pool : getAllTemplates();
+  const all = base.filter((t) => t.id !== state.assignedTemplate?.id);
   if (all.length === 0) return;
   state.assignedTemplate = all[Math.floor(Math.random() * all.length)];
   state.rerollsLeft--;
