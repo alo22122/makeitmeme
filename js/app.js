@@ -304,17 +304,6 @@ function readProfileInputs() {
 }
 
 // ==================== SUPABASE ROOM FLOW ====================
-async function handleCreateRoom() {
-  const name = readProfileInputs();
-  if (!name) return;
-
-  const check = await testSupabaseConnection();
-  if (!check.ok) {
-    toast(check.message, "error");
-    $("modal-help").classList.remove("hidden");
-    return;
-  }
-
 function getPlayerIdForRoom(code) {
   const key = `mk_player_id_${code}`;
   let id = sessionStorage.getItem(key);
