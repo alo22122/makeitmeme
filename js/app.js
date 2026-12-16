@@ -1,5 +1,6 @@
 import { supabase, testSupabaseConnection } from "./supabase-client.js";
 import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js";
+import { getTemplateBoxes } from "./layouts.js";
 
 // ==================== STATE ====================
 const state = {
@@ -20,6 +21,7 @@ const state = {
   buddyUsedThisRound: false,
   activeCategory: "all",
   templateSearch: "",
+  editorTexts: [],
 };
 
 function getOrCreatePlayerId() {
@@ -170,8 +172,6 @@ function bindEvents() {
   });
 
   // Editor
-  $("input-top-text").addEventListener("input", updateEditorPreview);
-  $("input-bottom-text").addEventListener("input", updateEditorPreview);
   $("select-caption-style").addEventListener("change", updateEditorPreview);
   $("input-font-size").addEventListener("input", () => {
     $("font-size-label").textContent = $("input-font-size").value;
@@ -801,6 +801,57 @@ function generateBotMemes(roundNum, sharedTemplate) {
     });
 }
 
+function encodeMemeTexts(texts) {
+  return JSON.stringify({ v: 2, texts });
+}
+
+function decodeMemeTexts(meme) {
+  if (!meme) return [];
+  if (typeof meme.top_text === "string" && meme.top_text.startsWith('{"v":2,')) {
+    try {
+      const parsed = JSON.parse(meme.top_text);
+      if (Array.isArray(parsed.texts)) return parsed.texts;
+    } catch {
+      // fallback
+    }
+  }
+  return [meme.top_text || "", meme.bottom_text || ""];
+}
+
+function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSize) {
+  const imgEl = $(`${prefix}-meme-img`) || $(`${prefix}-template-img`);
+  if (imgEl && imageUrl) imgEl.src = imageUrl;
+
+  const bar = $(`${prefix}-caption-bar`);
+  const layer = $(`${prefix}-boxes-layer`);
+  const boxes = getTemplateBoxes(templateId);
+
+  if (style === "modern") {
+    bar.classList.remove("hidden");
+    bar.textContent = texts.map((t) => (t || "").trim()).filter(Boolean).join(" — ") || "Dein Text hier...";
+    layer.innerHTML = "";
+    return;
+  }
+
+  bar.classList.add("hidden");
+  layer.innerHTML = "";
+  const fsize = fontSize || 26;
+
+  boxes.forEach((box, idx) => {
+    const val = (texts[idx] || "").trim();
+    if (!val) return;
+    const div = document.createElement("div");
+    div.className = `meme-box-text ${box.stroke ? "has-stroke" : "no-stroke"}`;
+    div.style.left = `${box.x}%`;
+    div.style.top = `${box.y}%`;
+    div.style.width = `${box.w}%`;
+    div.style.height = `${box.h}%`;
+    div.style.fontSize = `${fsize}px`;
+    div.textContent = val;
+    layer.appendChild(div);
+  });
+}
+
 function initCreatePhase() {
   state.submittedThisRound = false;
   state.rerollsLeft = state.room.mode === "relaxed" ? 99 : 1;
@@ -815,11 +866,9 @@ function initCreatePhase() {
     $("btn-reroll-template").classList.remove("hidden");
   }
 
-  $("input-top-text").value = "";
-  $("input-bottom-text").value = "";
   $("select-caption-style").value = "classic";
-  $("input-font-size").value = "32";
-  $("font-size-label").textContent = "32";
+  $("input-font-size").value = "26";
+  $("font-size-label").textContent = "26";
   $("btn-submit-meme").disabled = false;
   $("create-waiting-hint").classList.add("hidden");
 
@@ -836,31 +885,53 @@ function applyTemplateToEditor() {
   if (!tpl) return;
   $("editor-template-img").src = tpl.imageUrl;
   $("editor-template-name").textContent = tpl.name;
+
+  const boxes = getTemplateBoxes(tpl.id);
+  state.editorTexts = boxes.map(() => "");
+  buildEditorInputs(boxes);
   updateEditorPreview();
 }
 
+function buildEditorInputs(boxes) {
+  const container = $("editor-inputs-container");
+  container.innerHTML = "";
+  boxes.forEach((box, idx) => {
+    const wrap = document.createElement("div");
+    const label = document.createElement("label");
+    label.className = "field-label";
+    label.htmlFor = `editor-box-input-${idx}`;
+    label.textContent = `${idx + 1}. ${box.label}`;
+
+    const ta = document.createElement("textarea");
+    ta.id = `editor-box-input-${idx}`;
+    ta.className = "input textarea";
+    ta.rows = boxes.length >= 3 ? 2 : 2;
+    ta.maxLength = 120;
+    ta.placeholder = box.placeholder || "Text eingeben...";
+    ta.value = state.editorTexts[idx] || "";
+    ta.addEventListener("input", (e) => {
+      state.editorTexts[idx] = e.target.value;
+      updateEditorPreview();
+    });
+
+    wrap.appendChild(label);
+    wrap.appendChild(ta);
+    container.appendChild(wrap);
+  });
+}
+
 function updateEditorPreview() {
-  const top = $("input-top-text").value;
-  const bottom = $("input-bottom-text").value;
+  if (!state.assignedTemplate) return;
   const style = $("select-caption-style").value;
-  const size = $("input-font-size").value;
-
-  const bar = $("editor-caption-bar");
-  const topEl = $("editor-top-text");
-  const bottomEl = $("editor-bottom-text");
-
-  if (style === "modern") {
-    bar.classList.remove("hidden");
-    bar.textContent = [top, bottom].filter(Boolean).join(" — ") || "Dein Text hier...";
-    topEl.textContent = "";
-    bottomEl.textContent = "";
-  } else {
-    bar.classList.add("hidden");
-    topEl.textContent = top;
-    bottomEl.textContent = bottom;
-    topEl.style.fontSize = `${size}px`;
-    bottomEl.style.fontSize = `${size}px`;
-  }
+  const size = parseInt($("input-font-size").value, 10) || 26;
+  renderMemeIntoStage(
+    "editor",
+    state.assignedTemplate.id,
+    state.assignedTemplate.imageUrl,
+    state.editorTexts,
+    style,
+    size
+  );
 }
 
 function handleRerollTemplate() {
@@ -906,12 +977,16 @@ function startCreateTimer() {
 
 async function handleSubmitMeme(isAuto = false) {
   if (state.submittedThisRound) return;
-  const top = $("input-top-text").value.trim() || (isAuto ? "..." : "");
-  const bottom = $("input-bottom-text").value.trim();
+  const cleaned = state.editorTexts.map((t) => (t || "").trim());
+  const hasAny = cleaned.some(Boolean);
 
-  if (!top && !bottom && !isAuto) {
+  if (!hasAny && !isAuto) {
     toast("Schreib mindestens einen kleinen Text in dein Meme!", "error");
     return;
+  }
+
+  if (!hasAny && isAuto) {
+    cleaned[0] = "...";
   }
 
   state.submittedThisRound = true;
@@ -924,8 +999,8 @@ async function handleSubmitMeme(isAuto = false) {
     player_id: state.playerId,
     template_id: state.assignedTemplate.id,
     image_url: state.assignedTemplate.imageUrl,
-    top_text: top,
-    bottom_text: bottom,
+    top_text: encodeMemeTexts(cleaned),
+    bottom_text: cleaned[1] || "",
     caption_style: $("select-caption-style").value,
     font_size: parseInt($("input-font-size").value, 10),
   };
@@ -1001,23 +1076,14 @@ function renderVotingScreen() {
     $("vote-host-controls").classList.add("hidden");
   }
 
-  $("vote-meme-img").src = meme.image_url;
-  const bar = $("vote-caption-bar");
-  const topEl = $("vote-top-text");
-  const bottomEl = $("vote-bottom-text");
-
-  if (meme.caption_style === "modern") {
-    bar.classList.remove("hidden");
-    bar.textContent = [meme.top_text, meme.bottom_text].filter(Boolean).join(" — ");
-    topEl.textContent = "";
-    bottomEl.textContent = "";
-  } else {
-    bar.classList.add("hidden");
-    topEl.textContent = meme.top_text;
-    bottomEl.textContent = meme.bottom_text;
-    topEl.style.fontSize = `${meme.font_size || 32}px`;
-    bottomEl.style.fontSize = `${meme.font_size || 32}px`;
-  }
+  renderMemeIntoStage(
+    "vote",
+    meme.template_id,
+    meme.image_url,
+    decodeMemeTexts(meme),
+    meme.caption_style,
+    meme.font_size || 26
+  );
 
   // Own meme check
   const isOwn = meme.player_id === state.playerId;
@@ -1224,22 +1290,14 @@ function renderPodiumScreen() {
   if (bestMeme) {
     showcase.classList.remove("hidden");
     const author = state.players.find((p) => p.id === bestMeme.player_id);
-    $("best-meme-img").src = bestMeme.image_url;
-    const bar = $("best-caption-bar");
-    const topEl = $("best-top-text");
-    const bottomEl = $("best-bottom-text");
-    if (bestMeme.caption_style === "modern") {
-      bar.classList.remove("hidden");
-      bar.textContent = [bestMeme.top_text, bestMeme.bottom_text].filter(Boolean).join(" — ");
-      topEl.textContent = "";
-      bottomEl.textContent = "";
-    } else {
-      bar.classList.add("hidden");
-      topEl.textContent = bestMeme.top_text;
-      bottomEl.textContent = bestMeme.bottom_text;
-      topEl.style.fontSize = `${bestMeme.font_size || 28}px`;
-      bottomEl.style.fontSize = `${bestMeme.font_size || 28}px`;
-    }
+    renderMemeIntoStage(
+      "best",
+      bestMeme.template_id,
+      bestMeme.image_url,
+      decodeMemeTexts(bestMeme),
+      bestMeme.caption_style,
+      bestMeme.font_size || 26
+    );
     $("best-meme-meta").textContent = `Von ${author ? author.avatar + " " + author.name : "Unbekannt"} • ${bestPoints} Punkte`;
   } else {
     showcase.classList.add("hidden");
@@ -1247,6 +1305,8 @@ function renderPodiumScreen() {
 }
 
 function downloadMemeAsPng(meme) {
+  const texts = decodeMemeTexts(meme);
+  const boxes = getTemplateBoxes(meme.template_id);
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.onload = () => {
@@ -1265,31 +1325,39 @@ function downloadMemeAsPng(meme) {
       ctx.font = "800 24px sans-serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      const txt = [meme.top_text, meme.bottom_text].filter(Boolean).join(" — ");
+      const txt = texts.map((t) => (t || "").trim()).filter(Boolean).join(" — ");
       ctx.fillText(txt, 16, barHeight / 2, w - 32);
     }
 
     ctx.drawImage(img, 0, barHeight, w, h);
 
     if (meme.caption_style !== "modern") {
-      const fsize = Math.round(((meme.font_size || 32) / 480) * w);
-      ctx.font = `900 ${fsize}px Impact, Anton, sans-serif`;
+      const fsize = Math.round(((meme.font_size || 26) / 480) * w);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#FFFFFF";
-      ctx.strokeStyle = "#000000";
-      ctx.lineWidth = Math.max(3, Math.round(fsize / 7));
-      ctx.lineJoin = "round";
+      ctx.textBaseline = "middle";
 
-      if (meme.top_text) {
-        const t = meme.top_text.toUpperCase();
-        ctx.strokeText(t, w / 2, fsize + 10, w - 24);
-        ctx.fillText(t, w / 2, fsize + 10, w - 24);
-      }
-      if (meme.bottom_text) {
-        const b = meme.bottom_text.toUpperCase();
-        ctx.strokeText(b, w / 2, h - 16, w - 24);
-        ctx.fillText(b, w / 2, h - 16, w - 24);
-      }
+      boxes.forEach((box, idx) => {
+        const val = (texts[idx] || "").trim();
+        if (!val) return;
+        const cx = ((box.x + box.w / 2) / 100) * w;
+        const cy = barHeight + ((box.y + box.h / 2) / 100) * h;
+        const maxW = (box.w / 100) * w - 8;
+
+        if (box.stroke) {
+          ctx.font = `900 ${fsize}px Impact, Anton, sans-serif`;
+          ctx.fillStyle = "#FFFFFF";
+          ctx.strokeStyle = "#000000";
+          ctx.lineWidth = Math.max(3, Math.round(fsize / 7));
+          ctx.lineJoin = "round";
+          const upper = val.toUpperCase();
+          ctx.strokeText(upper, cx, cy, maxW);
+          ctx.fillText(upper, cx, cy, maxW);
+        } else {
+          ctx.font = `800 ${fsize}px sans-serif`;
+          ctx.fillStyle = "#18181B";
+          ctx.fillText(val, cx, cy, maxW);
+        }
+      });
     }
 
     const link = document.createElement("a");

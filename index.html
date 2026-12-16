@@ -202,8 +202,7 @@
             <div id="editor-caption-bar" class="meme-caption-bar hidden"></div>
             <div class="meme-image-wrap">
               <img id="editor-template-img" src="" alt="Meme Vorlage" />
-              <div id="editor-top-text" class="meme-text meme-text-top"></div>
-              <div id="editor-bottom-text" class="meme-text meme-text-bottom"></div>
+              <div id="editor-boxes-layer" class="meme-boxes-layer"></div>
             </div>
           </div>
           <div class="template-title-row">
@@ -216,23 +215,19 @@
         <div class="card">
           <h2>Dein Meme-Text</h2>
 
-          <label class="field-label" for="input-top-text">Oberer Text</label>
-          <textarea id="input-top-text" class="input textarea" rows="2" maxlength="120" placeholder="Wenn der Lehrer sagt..."></textarea>
-
-          <label class="field-label" for="input-bottom-text" style="margin-top: 12px;">Unterer Text</label>
-          <textarea id="input-bottom-text" class="input textarea" rows="2" maxlength="120" placeholder="Ich warte bis es leise ist"></textarea>
+          <div id="editor-inputs-container" class="editor-inputs-list"></div>
 
           <div class="settings-two-col" style="margin-top: 12px;">
             <div>
               <label class="field-label" for="select-caption-style">Text-Stil</label>
               <select id="select-caption-style" class="input">
-                <option value="classic">Klassisch</option>
-                <option value="modern">Weißer Balken</option>
+                <option value="classic">Passgenau im Bild</option>
+                <option value="modern">Weißer Balken oben</option>
               </select>
             </div>
             <div>
-              <label class="field-label" for="input-font-size">Schriftgröße (<span id="font-size-label">32</span>px)</label>
-              <input id="input-font-size" type="range" min="20" max="48" value="32" class="range-input" />
+              <label class="field-label" for="input-font-size">Schriftgröße (<span id="font-size-label">26</span>px)</label>
+              <input id="input-font-size" type="range" min="16" max="44" value="26" class="range-input" />
             </div>
           </div>
 
@@ -266,9 +261,8 @@
         <div id="vote-meme-stage" class="meme-stage style-classic">
           <div id="vote-caption-bar" class="meme-caption-bar hidden"></div>
           <div class="meme-image-wrap">
-            <img id="vote-meme-img" src="" alt="Abstimmungs-Meme" crossorigin="anonymous" />
-            <div id="vote-top-text" class="meme-text meme-text-top"></div>
-            <div id="vote-bottom-text" class="meme-text meme-text-bottom"></div>
+            <img id="vote-meme-img" src="" alt="Abstimmungs-Meme" />
+            <div id="vote-boxes-layer" class="meme-boxes-layer"></div>
           </div>
         </div>
 
@@ -308,8 +302,7 @@
             <div id="best-caption-bar" class="meme-caption-bar hidden"></div>
             <div class="meme-image-wrap">
               <img id="best-meme-img" src="" alt="Bestes Meme" />
-              <div id="best-top-text" class="meme-text meme-text-top"></div>
-              <div id="best-bottom-text" class="meme-text meme-text-bottom"></div>
+              <div id="best-boxes-layer" class="meme-boxes-layer"></div>
             </div>
           </div>
           <p id="best-meme-meta" class="muted-text" style="margin-top: 8px;"></p>
