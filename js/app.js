@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js";
-import { getTemplateBoxes } from "./layouts.js";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=279";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=279";
+import { getTemplateBoxes } from "./layouts.js?v=279";
 
 // ==================== STATE ====================
 const state = {
