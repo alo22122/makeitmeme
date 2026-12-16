@@ -315,8 +315,30 @@ async function handleCreateRoom() {
     return;
   }
 
+function getPlayerIdForRoom(code) {
+  const key = `mk_player_id_${code}`;
+  let id = sessionStorage.getItem(key);
+  if (!id) {
+    id = crypto.randomUUID ? crypto.randomUUID() : "p-" + Math.random().toString(36).slice(2, 12) + "-" + Date.now();
+    sessionStorage.setItem(key, id);
+  }
+  return id;
+}
+
+async function handleCreateRoom() {
+  const name = readProfileInputs();
+  if (!name) return;
+
+  const check = await testSupabaseConnection();
+  if (!check.ok) {
+    toast(check.message, "error");
+    $("modal-help").classList.remove("hidden");
+    return;
+  }
+
   state.isDemo = false;
   const code = generateRoomCode();
+  state.playerId = getPlayerIdForRoom(code);
 
   const { data: room, error: roomErr } = await supabase
     .from("rooms")
@@ -337,13 +359,17 @@ async function handleCreateRoom() {
     return;
   }
 
-  const { error: playerErr } = await supabase.from("players").insert({
-    id: state.playerId,
-    room_id: room.id,
-    name: state.playerName,
-    avatar: state.playerAvatar,
-    is_host: true,
-  });
+  const { error: playerErr } = await supabase.from("players").upsert(
+    {
+      id: state.playerId,
+      room_id: room.id,
+      name: state.playerName,
+      avatar: state.playerAvatar,
+      is_host: true,
+      kicked: false,
+    },
+    { onConflict: "id" }
+  );
 
   if (playerErr) {
     toast(`Fehler beim Beitreten: ${playerErr.message}`, "error");
@@ -382,14 +408,19 @@ async function handleJoinRoom() {
     return;
   }
 
-  const { error: playerErr } = await supabase.from("players").upsert({
-    id: state.playerId,
-    room_id: room.id,
-    name: state.playerName,
-    avatar: state.playerAvatar,
-    is_host: room.host_id === state.playerId,
-    kicked: false,
-  });
+  state.playerId = getPlayerIdForRoom(code);
+
+  const { error: playerErr } = await supabase.from("players").upsert(
+    {
+      id: state.playerId,
+      room_id: room.id,
+      name: state.playerName,
+      avatar: state.playerAvatar,
+      is_host: room.host_id === state.playerId,
+      kicked: false,
+    },
+    { onConflict: "id" }
+  );
 
   if (playerErr) {
     toast(`Fehler beim Beitreten: ${playerErr.message}`, "error");
