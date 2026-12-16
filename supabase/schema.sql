@@ -72,9 +72,12 @@ create table if not exists public.custom_templates (
   room_id uuid not null references public.rooms(id) on delete cascade,
   name text not null,
   image_url text not null,
+  boxes jsonb,
   created_by text not null default 'Klasse',
   created_at timestamptz not null default now()
 );
+
+alter table public.custom_templates add column if not exists boxes jsonb;
 
 -- Indizes für schnelle Abfragen
 create index if not exists idx_rooms_code on public.rooms(code);

@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=280";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=280";
-import { getTemplateBoxes } from "./layouts.js?v=280";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=281";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=281";
+import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=281";
 
 // ==================== STATE ====================
 const state = {
@@ -67,9 +67,18 @@ function getAllTemplates() {
       name: t.name,
       category: "custom",
       imageUrl: t.image_url,
+      boxes: Array.isArray(t.boxes) && t.boxes.length > 0 ? t.boxes : null,
       isCustom: true,
     })),
   ];
+}
+
+function getBoxesForTemplate(templateId) {
+  const custom = state.customTemplates.find((t) => t.id === templateId);
+  if (custom && Array.isArray(custom.boxes) && custom.boxes.length > 0) {
+    return custom.boxes;
+  }
+  return getTemplateBoxes(templateId);
 }
 
 function getDisabledSet() {
@@ -138,6 +147,17 @@ function bindEvents() {
     leaveRoom();
   });
 
+  const RANDOM_NAMES = [
+    "LustigerFuchs", "PausenbrotProfi", "MatheMuffel", "MemeMeister",
+    "Klassenclown", "KaffeeJunkie", "HausaufgabenHeld", "TafelWischer",
+    "SchulbusNinja", "KreideKönig", "PauseGenießer", "WLANJäger"
+  ];
+  $("btn-random-name").addEventListener("click", () => {
+    const pick = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)];
+    $("input-player-name").value = pick;
+    playSound("pop");
+  });
+
   $("btn-create-room").addEventListener("click", handleCreateRoom);
   $("btn-join-room").addEventListener("click", handleJoinRoom);
   $("btn-solo-demo").addEventListener("click", startSoloDemo);
@@ -191,6 +211,7 @@ function bindEvents() {
   // Template uploads & category toggles
   $("input-upload-template").addEventListener("change", handleFileUpload);
   $("btn-add-external-url").addEventListener("click", handleAddExternalUrl);
+  $("btn-random-20").addEventListener("click", enableRandom20Templates);
   $("btn-enable-category").addEventListener("click", () => setCategoryEnabled(true));
   $("btn-disable-category").addEventListener("click", () => setCategoryEnabled(false));
   $("input-template-search").addEventListener("input", (e) => {
@@ -200,12 +221,17 @@ function bindEvents() {
 
   // Editor
   $("select-caption-style").addEventListener("change", updateEditorPreview);
+  $("select-text-color").addEventListener("change", updateEditorPreview);
+  $("select-font-family").addEventListener("change", updateEditorPreview);
   $("input-font-size").addEventListener("input", () => {
     $("font-size-label").textContent = $("input-font-size").value;
     updateEditorPreview();
   });
   $("btn-reroll-template").addEventListener("click", handleRerollTemplate);
   $("btn-submit-meme").addEventListener("click", handleSubmitMeme);
+
+  // Box Editor Modal
+  bindBoxEditorEvents();
 
   // Voting
   document.querySelectorAll(".vote-btn").forEach((btn) => {
@@ -567,6 +593,7 @@ function renderTemplateGallery() {
     tabsEl.appendChild(btn);
   });
 
+  $("btn-random-20").classList.toggle("hidden", !isHost());
   $("btn-enable-category").classList.toggle("hidden", !isHost());
   $("btn-disable-category").classList.toggle("hidden", !isHost());
 
@@ -595,23 +622,245 @@ function renderTemplateGallery() {
       <img src="${escapeHtml(t.imageUrl)}" alt="${escapeHtml(t.name)}" loading="lazy" />
       <div class="template-thumb-name">${t.isCustom ? "⭐ " : ""}${escapeHtml(t.name)}</div>
     `;
-    if (t.isCustom && isHost()) {
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "template-del-btn";
-      delBtn.textContent = "🗑️";
-      delBtn.title = "Eigene Vorlage löschen";
-      delBtn.addEventListener("click", (e) => {
+    if (t.isCustom) {
+      if (isHost()) {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "template-del-btn";
+        delBtn.textContent = "🗑️";
+        delBtn.title = "Eigene Vorlage löschen";
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          deleteCustomTemplate(t.id);
+        });
+        card.appendChild(delBtn);
+      }
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "template-edit-btn";
+      editBtn.textContent = "📐 Textfelder";
+      editBtn.title = "Textfelder für dieses Bild einstellen";
+      editBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        deleteCustomTemplate(t.id);
+        openBoxEditor(t);
       });
-      card.appendChild(delBtn);
+      card.appendChild(editBtn);
     }
     if (isHost()) {
       card.addEventListener("click", () => toggleTemplateEnabled(t.id));
     }
     gal.appendChild(card);
   });
+}
+
+async function enableRandom20Templates() {
+  if (!isHost()) return;
+  const all = getAllTemplates();
+  const shuffled = [...all].sort(() => Math.random() - 0.5);
+  const picked = new Set(shuffled.slice(0, 20).map((t) => t.id));
+  const nextDisabled = new Set(all.filter((t) => !picked.has(t.id)).map((t) => t.id));
+  await saveDisabledTemplates(nextDisabled);
+  toast("20 zufällige Vorlagen aktiviert!", "success");
+}
+
+// ==================== CUSTOM TEMPLATE BOX EDITOR ====================
+const boxEditor = {
+  templateId: null,
+  boxes: [],
+  selectedIdx: 0,
+};
+
+function bindBoxEditorEvents() {
+  $("btn-close-box-editor").addEventListener("click", closeBoxEditor);
+  $("modal-box-editor").querySelector(".modal-backdrop").addEventListener("click", closeBoxEditor);
+
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => applyBoxPreset(btn.dataset.preset));
+  });
+
+  $("btn-add-custom-box").addEventListener("click", () => {
+    if (boxEditor.boxes.length >= 6) {
+      toast("Maximal 6 Textfelder pro Vorlage!", "error");
+      return;
+    }
+    boxEditor.boxes.push({
+      label: `Feld ${boxEditor.boxes.length + 1}`,
+      placeholder: "Text...",
+      x: 20,
+      y: 35,
+      w: 50,
+      h: 22,
+      color: "#FFFFFF",
+      stroke: true,
+    });
+    boxEditor.selectedIdx = boxEditor.boxes.length - 1;
+    renderBoxEditorUI();
+  });
+
+  $("btn-delete-custom-box").addEventListener("click", () => {
+    if (boxEditor.boxes.length <= 1) {
+      toast("Mindestens 1 Textfeld muss bleiben!", "error");
+      return;
+    }
+    boxEditor.boxes.splice(boxEditor.selectedIdx, 1);
+    boxEditor.selectedIdx = Math.max(0, boxEditor.selectedIdx - 1);
+    renderBoxEditorUI();
+  });
+
+  const bindField = (id, prop, isNum = false, isBool = false) => {
+    $(id).addEventListener("input", (e) => {
+      const box = boxEditor.boxes[boxEditor.selectedIdx];
+      if (!box) return;
+      let val = e.target.value;
+      if (isNum) val = parseInt(val, 10);
+      if (isBool) val = val === "true";
+      box[prop] = val;
+      if (prop === "stroke") box.color = val ? "#FFFFFF" : "#18181B";
+      renderBoxEditorPreview();
+      if (prop === "label") renderBoxEditorTabs();
+      updateBoxSlidersLabels();
+    });
+  };
+
+  bindField("input-box-label", "label");
+  bindField("input-box-x", "x", true);
+  bindField("input-box-y", "y", true);
+  bindField("input-box-w", "w", true);
+  bindField("input-box-h", "h", true);
+  bindField("select-box-stroke", "stroke", false, true);
+
+  $("box-editor-stage").addEventListener("click", (e) => {
+    const rect = $("box-editor-stage").getBoundingClientRect();
+    const clickX = ((e.clientX - rect.left) / rect.width) * 100;
+    const clickY = ((e.clientY - rect.top) / rect.height) * 100;
+    const box = boxEditor.boxes[boxEditor.selectedIdx];
+    if (!box) return;
+    box.x = Math.max(0, Math.min(85, Math.round(clickX - box.w / 2)));
+    box.y = Math.max(0, Math.min(85, Math.round(clickY - box.h / 2)));
+    renderBoxEditorUI();
+  });
+
+  $("btn-save-custom-boxes").addEventListener("click", saveCustomBoxes);
+}
+
+function openBoxEditor(tpl) {
+  boxEditor.templateId = tpl.id;
+  boxEditor.boxes = JSON.parse(JSON.stringify(getBoxesForTemplate(tpl.id)));
+  boxEditor.selectedIdx = 0;
+  $("box-editor-tpl-name").textContent = tpl.name;
+  $("box-editor-img").src = tpl.imageUrl;
+  $("modal-box-editor").classList.remove("hidden");
+  renderBoxEditorUI();
+}
+
+function closeBoxEditor() {
+  $("modal-box-editor").classList.add("hidden");
+}
+
+function applyBoxPreset(preset) {
+  if (preset === "classic") {
+    boxEditor.boxes = JSON.parse(JSON.stringify(DEFAULT_BOXES));
+  } else if (preset === "split-lr") {
+    boxEditor.boxes = [
+      { label: "Links", placeholder: "Linke Seite", x: 3, y: 6, w: 45, h: 28, color: "#FFFFFF", stroke: true },
+      { label: "Rechts", placeholder: "Rechte Seite", x: 52, y: 6, w: 45, h: 28, color: "#FFFFFF", stroke: true },
+    ];
+  } else if (preset === "drake") {
+    boxEditor.boxes = [
+      { label: "Oben rechts", placeholder: "Nein", x: 51, y: 5, w: 46, h: 40, color: "#18181B", stroke: false },
+      { label: "Unten rechts", placeholder: "Ja", x: 51, y: 55, w: 46, h: 40, color: "#18181B", stroke: false },
+    ];
+  } else if (preset === "three") {
+    boxEditor.boxes = [
+      { label: "Oben", placeholder: "1. Text", x: 4, y: 4, w: 92, h: 24, color: "#FFFFFF", stroke: true },
+      { label: "Mitte", placeholder: "2. Text", x: 4, y: 38, w: 92, h: 24, color: "#FFFFFF", stroke: true },
+      { label: "Unten", placeholder: "3. Text", x: 4, y: 72, w: 92, h: 24, color: "#FFFFFF", stroke: true },
+    ];
+  } else if (preset === "grid4") {
+    boxEditor.boxes = [
+      { label: "Oben links", placeholder: "1", x: 3, y: 4, w: 45, h: 40, color: "#FFFFFF", stroke: true },
+      { label: "Oben rechts", placeholder: "2", x: 52, y: 4, w: 45, h: 40, color: "#FFFFFF", stroke: true },
+      { label: "Unten links", placeholder: "3", x: 3, y: 55, w: 45, h: 40, color: "#FFFFFF", stroke: true },
+      { label: "Unten rechts", placeholder: "4", x: 52, y: 55, w: 45, h: 40, color: "#FFFFFF", stroke: true },
+    ];
+  }
+  boxEditor.selectedIdx = 0;
+  renderBoxEditorUI();
+}
+
+function renderBoxEditorUI() {
+  $("box-editor-count-label").textContent = `Felder (${boxEditor.boxes.length})`;
+  renderBoxEditorTabs();
+  const box = boxEditor.boxes[boxEditor.selectedIdx];
+  if (box) {
+    $("input-box-label").value = box.label;
+    $("input-box-x").value = box.x;
+    $("input-box-y").value = box.y;
+    $("input-box-w").value = box.w;
+    $("input-box-h").value = box.h;
+    $("select-box-stroke").value = String(Boolean(box.stroke));
+    updateBoxSlidersLabels();
+  }
+  renderBoxEditorPreview();
+}
+
+function updateBoxSlidersLabels() {
+  const box = boxEditor.boxes[boxEditor.selectedIdx];
+  if (!box) return;
+  $("lbl-box-x").textContent = box.x;
+  $("lbl-box-y").textContent = box.y;
+  $("lbl-box-w").textContent = box.w;
+  $("lbl-box-h").textContent = box.h;
+}
+
+function renderBoxEditorTabs() {
+  const tabs = $("box-editor-tabs");
+  tabs.innerHTML = "";
+  boxEditor.boxes.forEach((b, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `cat-tab ${idx === boxEditor.selectedIdx ? "active" : ""}`;
+    btn.textContent = `${idx + 1}. ${b.label}`;
+    btn.addEventListener("click", () => {
+      boxEditor.selectedIdx = idx;
+      renderBoxEditorUI();
+    });
+    tabs.appendChild(btn);
+  });
+}
+
+function renderBoxEditorPreview() {
+  const layer = $("box-editor-layer");
+  layer.innerHTML = "";
+  boxEditor.boxes.forEach((b, idx) => {
+    const div = document.createElement("div");
+    div.className = `meme-box-text ${b.stroke ? "has-stroke" : "no-stroke"} box-editor-outline ${idx === boxEditor.selectedIdx ? "selected-box" : ""}`;
+    div.style.left = `${b.x}%`;
+    div.style.top = `${b.y}%`;
+    div.style.width = `${b.w}%`;
+    div.style.height = `${b.h}%`;
+    div.style.fontSize = "16px";
+    div.textContent = b.label;
+    layer.appendChild(div);
+  });
+}
+
+async function saveCustomBoxes() {
+  const tpl = state.customTemplates.find((t) => t.id === boxEditor.templateId);
+  if (tpl) {
+    tpl.boxes = boxEditor.boxes;
+  }
+  if (!state.isDemo && tpl) {
+    const { error } = await supabase
+      .from("custom_templates")
+      .update({ boxes: boxEditor.boxes })
+      .eq("id", tpl.id);
+    if (error && error.message?.includes("boxes")) {
+      toast("Hinweis: Führe schema.sql aus, um Textfelder in Supabase zu speichern.", "error");
+    }
+  }
+  closeBoxEditor();
+  toast("Textfelder gespeichert!", "success");
 }
 
 async function deleteCustomTemplate(id) {
@@ -850,21 +1099,31 @@ function generateBotMemes(roundNum, sharedTemplate) {
     });
 }
 
-function encodeMemeTexts(texts) {
-  return JSON.stringify({ v: 2, texts });
+function encodeMemeTexts(texts, color = "auto", font = "impact") {
+  return JSON.stringify({ v: 2, texts, color, font });
 }
 
-function decodeMemeTexts(meme) {
-  if (!meme) return [];
+function decodeMemeMeta(meme) {
+  if (!meme) return { texts: [], color: "auto", font: "impact" };
   if (typeof meme.top_text === "string" && meme.top_text.startsWith('{"v":2,')) {
     try {
       const parsed = JSON.parse(meme.top_text);
-      if (Array.isArray(parsed.texts)) return parsed.texts;
+      if (Array.isArray(parsed.texts)) {
+        return {
+          texts: parsed.texts,
+          color: parsed.color || "auto",
+          font: parsed.font || "impact",
+        };
+      }
     } catch {
       // fallback
     }
   }
-  return [meme.top_text || "", meme.bottom_text || ""];
+  return { texts: [meme.top_text || "", meme.bottom_text || ""], color: "auto", font: "impact" };
+}
+
+function decodeMemeTexts(meme) {
+  return decodeMemeMeta(meme).texts;
 }
 
 function fitBoxText(div, startSize) {
@@ -883,11 +1142,11 @@ function fitAllBoxesInLayer(layer, startSize) {
   });
 }
 
-function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSize) {
+function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSize, color = "auto", font = "impact") {
   const imgEl = $(`${prefix}-meme-img`) || $(`${prefix}-template-img`);
   const bar = $(`${prefix}-caption-bar`);
   const layer = $(`${prefix}-boxes-layer`);
-  const boxes = getTemplateBoxes(templateId);
+  const boxes = getBoxesForTemplate(templateId);
   const fsize = fontSize || 26;
 
   if (style === "modern") {
@@ -905,7 +1164,12 @@ function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSiz
     const val = (texts[idx] || "").trim();
     if (!val) return;
     const div = document.createElement("div");
-    div.className = `meme-box-text ${box.stroke ? "has-stroke" : "no-stroke"}`;
+
+    const useStroke = color === "black" ? false : (color === "white" || color === "yellow" ? true : box.stroke);
+    const colorCls = color === "yellow" ? "color-yellow" : "";
+    const fontCls = font === "sans" ? "font-sans" : font === "comic" ? "font-comic" : "";
+
+    div.className = `meme-box-text ${useStroke ? "has-stroke" : "no-stroke"} ${colorCls} ${fontCls}`.trim();
     div.style.left = `${box.x}%`;
     div.style.top = `${box.y}%`;
     div.style.width = `${box.w}%`;
@@ -954,6 +1218,8 @@ function initCreatePhase() {
   }
 
   $("select-caption-style").value = "classic";
+  $("select-text-color").value = "auto";
+  $("select-font-family").value = "impact";
   $("input-font-size").value = "26";
   $("font-size-label").textContent = "26";
   $("btn-submit-meme").disabled = false;
@@ -974,7 +1240,7 @@ function applyTemplateToEditor() {
   $("editor-template-img").src = tpl.imageUrl;
   $("editor-template-name").textContent = tpl.name;
 
-  const boxes = getTemplateBoxes(tpl.id);
+  const boxes = getBoxesForTemplate(tpl.id);
   state.editorTexts = boxes.map(() => "");
   buildEditorInputs(boxes);
   updateEditorPreview();
@@ -993,7 +1259,7 @@ function buildEditorInputs(boxes) {
     const ta = document.createElement("textarea");
     ta.id = `editor-box-input-${idx}`;
     ta.className = "input textarea";
-    ta.rows = boxes.length >= 3 ? 2 : 2;
+    ta.rows = 2;
     ta.maxLength = 120;
     ta.placeholder = box.placeholder || "Text eingeben...";
     ta.value = state.editorTexts[idx] || "";
@@ -1012,13 +1278,17 @@ function updateEditorPreview() {
   if (!state.assignedTemplate) return;
   const style = $("select-caption-style").value;
   const size = parseInt($("input-font-size").value, 10) || 26;
+  const color = $("select-text-color").value;
+  const font = $("select-font-family").value;
   renderMemeIntoStage(
     "editor",
     state.assignedTemplate.id,
     state.assignedTemplate.imageUrl,
     state.editorTexts,
     style,
-    size
+    size,
+    color,
+    font
   );
 }
 
@@ -1089,7 +1359,7 @@ async function handleSubmitMeme(isAuto = false) {
     player_id: state.playerId,
     template_id: state.assignedTemplate.id,
     image_url: state.assignedTemplate.imageUrl,
-    top_text: encodeMemeTexts(cleaned),
+    top_text: encodeMemeTexts(cleaned, $("select-text-color").value, $("select-font-family").value),
     bottom_text: cleaned[1] || "",
     caption_style: $("select-caption-style").value,
     font_size: parseInt($("input-font-size").value, 10),
@@ -1166,13 +1436,16 @@ function renderVotingScreen() {
     $("vote-host-controls").classList.add("hidden");
   }
 
+  const meta = decodeMemeMeta(meme);
   renderMemeIntoStage(
     "vote",
     meme.template_id,
     meme.image_url,
-    decodeMemeTexts(meme),
+    meta.texts,
     meme.caption_style,
-    meme.font_size || 26
+    meme.font_size || 26,
+    meta.color,
+    meta.font
   );
 
   // Own meme check
@@ -1385,13 +1658,16 @@ function renderPodiumScreen() {
   if (bestMeme) {
     showcase.classList.remove("hidden");
     const author = state.players.find((p) => p.id === bestMeme.player_id);
+    const meta = decodeMemeMeta(bestMeme);
     renderMemeIntoStage(
       "best",
       bestMeme.template_id,
       bestMeme.image_url,
-      decodeMemeTexts(bestMeme),
+      meta.texts,
       bestMeme.caption_style,
-      bestMeme.font_size || 26
+      bestMeme.font_size || 26,
+      meta.color,
+      meta.font
     );
     $("best-meme-meta").textContent = `Von ${author ? author.avatar + " " + author.name : "Unbekannt"} • ${bestPoints} Punkte`;
   } else {
@@ -1422,8 +1698,9 @@ function wrapLines(ctx, text, maxW) {
 }
 
 function downloadMemeAsPng(meme) {
-  const texts = decodeMemeTexts(meme);
-  const boxes = getTemplateBoxes(meme.template_id);
+  const meta = decodeMemeMeta(meme);
+  const texts = meta.texts;
+  const boxes = getBoxesForTemplate(meme.template_id);
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.onload = () => {

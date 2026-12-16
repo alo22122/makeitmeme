@@ -899,3 +899,74 @@ h2 {
   0% { transform: translateY(0) rotate(0deg); opacity: 1; }
   100% { transform: translateY(105vh) rotate(720deg); opacity: 0; }
 }
+
+.template-edit-btn {
+  position: absolute;
+  top: 6px;
+  left: 36px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 2px solid #18181B;
+  background: #FEF08A;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.modal-wide {
+  max-width: 860px;
+}
+
+.box-editor-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.box-editor-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 18px;
+}
+
+.box-editor-stage {
+  cursor: crosshair;
+  border: var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.box-editor-outline {
+  border: 2px dashed #38BDF8;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.box-editor-outline.selected-box {
+  border: 3px solid #FACC15;
+  background: rgba(250, 204, 21, 0.25);
+}
+
+.meme-box-text.color-yellow {
+  color: #FACC15;
+}
+
+.meme-box-text.font-sans {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-weight: 800;
+  text-transform: none;
+}
+
+.meme-box-text.font-comic {
+  font-family: "Fredoka", sans-serif;
+  font-weight: 700;
+  text-transform: none;
+}
+
+@media (max-width: 780px) {
+  .box-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}

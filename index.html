@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=280" />
+  <link rel="stylesheet" href="css/style.css?v=281" />
 </head>
 <body>
   <div id="toast-container" aria-live="polite"></div>
@@ -45,7 +45,10 @@
           <div class="card">
             <h2>1. Dein Spieler-Profil</h2>
             <label class="field-label" for="input-player-name">Dein Spitzname</label>
-            <input id="input-player-name" class="input" type="text" maxlength="18" placeholder="z.B. Alex, MemeKing..." autocomplete="off" />
+            <div class="join-row">
+              <input id="input-player-name" class="input" type="text" maxlength="18" placeholder="z.B. Alex, MemeKing..." autocomplete="off" />
+              <button id="btn-random-name" class="btn btn-ghost" type="button" title="Zufälliger Name">🎲</button>
+            </div>
 
             <div class="field-label" style="margin-top: 14px;">Wähle deinen Avatar</div>
             <div id="avatar-picker" class="avatar-grid" role="radiogroup" aria-label="Avatar wählen"></div>
@@ -174,6 +177,7 @@
           <div id="template-category-tabs" class="category-tabs"></div>
           <div id="category-bulk-actions" class="category-bulk-actions">
             <input id="input-template-search" class="input input-search" type="search" placeholder="🔍 Vorlage suchen..." />
+            <button id="btn-random-20" class="btn btn-sm btn-accent" type="button" title="Aktiviert 20 zufällige Vorlagen">🎲 20 Zufall</button>
             <button id="btn-enable-category" class="btn btn-sm btn-ghost" type="button">✅ Kategorie an</button>
             <button id="btn-disable-category" class="btn btn-sm btn-danger" type="button">🚫 Kategorie aus</button>
           </div>
@@ -229,6 +233,26 @@
             <div>
               <label class="field-label" for="input-font-size">Schriftgröße (<span id="font-size-label">26</span>px)</label>
               <input id="input-font-size" type="range" min="16" max="44" value="26" class="range-input" />
+            </div>
+          </div>
+
+          <div class="settings-two-col" style="margin-top: 10px;">
+            <div>
+              <label class="field-label" for="select-text-color">Textfarbe</label>
+              <select id="select-text-color" class="input">
+                <option value="auto">Automatisch (passend)</option>
+                <option value="white">Weiß mit Rand</option>
+                <option value="black">Schwarz (ohne Rand)</option>
+                <option value="yellow">Gelb mit Rand</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="select-font-family">Schriftart</label>
+              <select id="select-font-family" class="input">
+                <option value="impact">Meme-Klassik (Impact)</option>
+                <option value="sans">Modern (Clean)</option>
+                <option value="comic">Verspielt (Fredoka)</option>
+              </select>
             </div>
           </div>
 
@@ -355,7 +379,89 @@
     </div>
   </div>
 
-  <script src="config.js?v=280"></script>
-  <script type="module" src="js/app.js?v=280"></script>
+  <!-- ==================== MODAL: TEXTFELDER FÜR EIGENE VORLAGE ==================== -->
+  <div id="modal-box-editor" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-box-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content modal-wide card">
+      <div class="card-head">
+        <h2 id="modal-box-title">📐 Textfelder einstellen: <span id="box-editor-tpl-name"></span></h2>
+        <button id="btn-close-box-editor" class="btn btn-sm btn-ghost" type="button">✕</button>
+      </div>
+
+      <div class="box-editor-presets">
+        <span class="field-label" style="margin: 0;">Schnell-Vorlagen:</span>
+        <button class="btn btn-sm btn-ghost" data-preset="classic" type="button">Oben &amp; Unten (2)</button>
+        <button class="btn btn-sm btn-ghost" data-preset="split-lr" type="button">Links / Rechts (2)</button>
+        <button class="btn btn-sm btn-ghost" data-preset="drake" type="button">2 Panels Rechts</button>
+        <button class="btn btn-sm btn-ghost" data-preset="three" type="button">3 Felder</button>
+        <button class="btn btn-sm btn-ghost" data-preset="grid4" type="button">4 Felder (2×2)</button>
+      </div>
+
+      <div class="box-editor-grid">
+        <div class="box-editor-preview-wrap">
+          <p class="muted-text" style="margin: 0 0 8px;">Klicke auf das Bild, um das ausgewählte Textfeld zu verschieben:</p>
+          <div id="box-editor-stage" class="meme-image-wrap box-editor-stage">
+            <img id="box-editor-img" src="" alt="Vorschau" />
+            <div id="box-editor-layer" class="meme-boxes-layer"></div>
+          </div>
+        </div>
+
+        <div class="box-editor-controls">
+          <div class="card-head" style="margin-bottom: 8px;">
+            <strong id="box-editor-count-label">Felder (2)</strong>
+            <button id="btn-add-custom-box" class="btn btn-sm btn-secondary" type="button">➕ Feld dazu</button>
+          </div>
+          <div id="box-editor-tabs" class="category-tabs" style="margin-bottom: 10px;"></div>
+
+          <div id="box-editor-selected-panel">
+            <label class="field-label" for="input-box-label">Feld-Name</label>
+            <input id="input-box-label" class="input" type="text" maxlength="28" />
+
+            <div class="settings-two-col" style="margin-top: 8px;">
+              <div>
+                <label class="field-label" for="input-box-x">Links X (<span id="lbl-box-x">4</span>%)</label>
+                <input id="input-box-x" type="range" min="0" max="85" class="range-input" />
+              </div>
+              <div>
+                <label class="field-label" for="input-box-y">Oben Y (<span id="lbl-box-y">4</span>%)</label>
+                <input id="input-box-y" type="range" min="0" max="85" class="range-input" />
+              </div>
+            </div>
+
+            <div class="settings-two-col" style="margin-top: 8px;">
+              <div>
+                <label class="field-label" for="input-box-w">Breite (<span id="lbl-box-w">92</span>%)</label>
+                <input id="input-box-w" type="range" min="15" max="100" class="range-input" />
+              </div>
+              <div>
+                <label class="field-label" for="input-box-h">Höhe (<span id="lbl-box-h">24</span>%)</label>
+                <input id="input-box-h" type="range" min="10" max="90" class="range-input" />
+              </div>
+            </div>
+
+            <div class="settings-two-col" style="margin-top: 10px;">
+              <div>
+                <label class="field-label" for="select-box-stroke">Stil</label>
+                <select id="select-box-stroke" class="input">
+                  <option value="true">Weiß mit Rand</option>
+                  <option value="false">Schwarz (ohne Rand)</option>
+                </select>
+              </div>
+              <div style="display: flex; align-items: flex-end;">
+                <button id="btn-delete-custom-box" class="btn btn-sm btn-danger btn-block" type="button">🗑️ Feld löschen</button>
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-save-custom-boxes" class="btn btn-primary btn-block" style="margin-top: 14px;" type="button">
+            ✅ Textfelder speichern
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js?v=281"></script>
+  <script type="module" src="js/app.js?v=281"></script>
 </body>
 </html>
