@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#F8FAFC"/>
+  <line x1="0" y1="200" x2="800" y2="200" stroke="#18181B" stroke-width="8"/>
+  <line x1="0" y1="400" x2="800" y2="400" stroke="#18181B" stroke-width="8"/>
+  <line x1="480" y1="0" x2="480" y2="600" stroke="#18181B" stroke-width="8"/>
+  <!-- Row 1: Tiny Brain -->
+  <rect x="484" y="0" width="316" height="196" fill="#E2E8F0"/>
+  <circle cx="640" cy="100" r="55" fill="#FDBA74" stroke="#18181B" stroke-width="5"/>
+  <circle cx="640" cy="90" r="18" fill="#F472B6" stroke="#18181B" stroke-width="4"/>
+  <!-- Row 2: Glowing Brain -->
+  <rect x="484" y="204" width="316" height="192" fill="#DBEAFE"/>
+  <circle cx="640" cy="300" r="62" fill="#93C5FD" stroke="#18181B" stroke-width="5"/>
+  <circle cx="640" cy="292" r="34" fill="#FDE047" stroke="#18181B" stroke-width="4"/>
+  <!-- Row 3: Galaxy Brain -->
+  <rect x="484" y="404" width="316" height="196" fill="#0F172A"/>
+  <circle cx="640" cy="500" r="78" fill="#38BDF8" opacity="0.35"/>
+  <circle cx="640" cy="500" r="56" fill="#FACC15" stroke="#fff" stroke-width="5"/>
+  <polygon points="640,425 655,475 705,475 665,505 680,555 640,525 600,555 615,505 575,475 625,475" fill="#fff"/>
+</svg>

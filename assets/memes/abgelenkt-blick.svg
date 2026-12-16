@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#E0E7FF"/>
+  <!-- Person 1 (Foreground Left - walking away) -->
+  <circle cx="170" cy="240" r="70" fill="#FCA5A5" stroke="#18181B" stroke-width="7"/>
+  <path d="M90 600 Q170 330 250 600 Z" fill="#EC4899" stroke="#18181B" stroke-width="7"/>
+  <!-- Person 2 (Middle - turning head to look) -->
+  <circle cx="430" cy="220" r="75" fill="#FDBA74" stroke="#18181B" stroke-width="7"/>
+  <circle cx="400" cy="210" r="10" fill="#18181B"/>
+  <circle cx="445" cy="210" r="10" fill="#18181B"/>
+  <path d="M405 245 Q425 260 445 245" fill="none" stroke="#18181B" stroke-width="6" stroke-linecap="round"/>
+  <path d="M330 600 Q430 310 530 600 Z" fill="#2563EB" stroke="#18181B" stroke-width="7"/>
+  <!-- Person 3 (Right - annoyed / glaring) -->
+  <circle cx="640" cy="235" r="70" fill="#FDE68A" stroke="#18181B" stroke-width="7"/>
+  <line x1="600" y1="205" x2="630" y2="220" stroke="#18181B" stroke-width="7" stroke-linecap="round"/>
+  <line x1="680" y1="205" x2="650" y2="220" stroke="#18181B" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="615" cy="230" r="8" fill="#18181B"/>
+  <circle cx="660" cy="230" r="8" fill="#18181B"/>
+  <path d="M615 268 Q640 252 665 268" fill="none" stroke="#18181B" stroke-width="6" stroke-linecap="round"/>
+  <path d="M550 600 Q640 320 730 600 Z" fill="#10B981" stroke="#18181B" stroke-width="7"/>
+</svg>

@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MemeKlasse – Das Meme-Partyspiel für eure Klasse</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎭</text></svg>" />
+  <meta name="description" content="Erstellt gemeinsam Memes, stimmt live ab und kürt den Meme-Champion eurer Klasse – gehostet auf GitHub Pages mit Supabase Realtime." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="toast-container" aria-live="polite"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" id="brand-home" role="button" tabindex="0" title="Zur Startseite">
+        <span class="brand-icon">🎭</span>
+        <span class="brand-name">MemeKlasse</span>
+      </div>
+      <div class="topbar-actions">
+        <span id="connection-badge" class="badge badge-neutral">Verbinde...</span>
+        <button id="btn-open-help" class="btn btn-sm btn-ghost" type="button">⚙️ Setup &amp; Hilfe</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- ==================== SCREEN: HOME ==================== -->
+    <section id="screen-home" class="screen active">
+      <div class="hero-card">
+        <div class="hero-text">
+          <h1>MemeKlasse</h1>
+          <p class="hero-sub">
+            Dein eigenes <strong>Make it Meme</strong> für die Klasse.
+            Erstellt lustige Memes, ladet eigene Vorlagen &amp; GIFs hoch und stimmt live zusammen ab!
+          </p>
+        </div>
+
+        <div class="home-grid">
+          <!-- Profil-Karte -->
+          <div class="card">
+            <h2>1. Dein Spieler-Profil</h2>
+            <label class="field-label" for="input-player-name">Dein Spitzname</label>
+            <input id="input-player-name" class="input" type="text" maxlength="18" placeholder="z.B. Alex, MemeKing..." autocomplete="off" />
+
+            <div class="field-label" style="margin-top: 14px;">Wähle deinen Avatar</div>
+            <div id="avatar-picker" class="avatar-grid" role="radiogroup" aria-label="Avatar wählen"></div>
+          </div>
+
+          <!-- Raum beitreten / erstellen -->
+          <div class="card">
+            <h2>2. Los geht's!</h2>
+            <button id="btn-create-room" class="btn btn-primary btn-lg btn-block" type="button">
+              🚀 Neuen Klassenraum erstellen
+            </button>
+
+            <div class="divider"><span>oder Raum beitreten</span></div>
+
+            <div class="join-row">
+              <input id="input-room-code" class="input input-code" type="text" maxlength="6" placeholder="CODE" autocomplete="off" />
+              <button id="btn-join-room" class="btn btn-secondary btn-lg" type="button">
+                Beitreten
+              </button>
+            </div>
+
+            <div class="divider"><span>zum Ausprobieren</span></div>
+
+            <button id="btn-solo-demo" class="btn btn-accent btn-block" type="button">
+              🤖 Solo-Test mit Klassen-Bots starten
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN: LOBBY ==================== -->
+    <section id="screen-lobby" class="screen">
+      <div class="lobby-header card">
+        <div>
+          <span class="field-label">Raumcode</span>
+          <div class="room-code-row">
+            <span id="lobby-room-code" class="room-code-display">------</span>
+            <button id="btn-copy-code" class="btn btn-sm btn-ghost" type="button">📋 Code</button>
+            <button id="btn-copy-link" class="btn btn-sm btn-ghost" type="button">🔗 Einladungslink</button>
+          </div>
+        </div>
+        <div class="lobby-header-actions">
+          <button id="btn-leave-room" class="btn btn-sm btn-danger" type="button">Raum verlassen</button>
+        </div>
+      </div>
+
+      <div class="lobby-grid">
+        <!-- Spielerliste -->
+        <div class="card">
+          <div class="card-head">
+            <h2>Spieler (<span id="lobby-player-count">0</span>)</h2>
+            <span id="lobby-host-hint" class="badge badge-yellow">Host-Ansicht</span>
+          </div>
+          <ul id="lobby-player-list" class="player-list"></ul>
+        </div>
+
+        <!-- Einstellungen -->
+        <div class="card">
+          <h2>Spieleinstellungen</h2>
+          <div id="host-settings-panel">
+            <label class="field-label" for="select-mode">Spielmodus</label>
+            <select id="select-mode" class="input">
+              <option value="normal">🎲 Normal (Jeder eigene Vorlage)</option>
+              <option value="same_meme">👯 Gleiches Meme (Alle dieselbe Vorlage)</option>
+              <option value="relaxed">☕ Entspannt (Kein Zeitdruck)</option>
+            </select>
+
+            <div class="settings-two-col">
+              <div>
+                <label class="field-label" for="select-rounds">Runden</label>
+                <select id="select-rounds" class="input">
+                  <option value="3">3 Runden</option>
+                  <option value="5">5 Runden</option>
+                  <option value="7">7 Runden</option>
+                  <option value="10">10 Runden</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="select-time">Zeit pro Meme</label>
+                <select id="select-time" class="input">
+                  <option value="30">30 Sekunden</option>
+                  <option value="45">45 Sekunden</option>
+                  <option value="60" selected>60 Sekunden</option>
+                  <option value="90">90 Sekunden</option>
+                  <option value="0">Unbegrenzt</option>
+                </select>
+              </div>
+            </div>
+
+            <button id="btn-start-game" class="btn btn-primary btn-lg btn-block" style="margin-top: 18px;" type="button">
+              ▶️ Spiel starten!
+            </button>
+          </div>
+          <div id="guest-waiting-panel" class="waiting-box hidden">
+            <p>Warte darauf, dass der Host das Spiel startet...</p>
+            <div class="waiting-summary" id="guest-settings-summary"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vorlagen-Manager (Upload & GIFs) -->
+      <div class="card" style="margin-top: 18px;">
+        <div class="card-head">
+          <h2>🖼️ Meme-Vorlagen &amp; eigene Uploads (<span id="template-count">10</span>)</h2>
+        </div>
+        <p class="muted-text">
+          Lade eigene Bilder/Fotos hoch oder füge externe Bild- &amp; GIF-Links für diese Runde hinzu!
+        </p>
+
+        <div class="upload-bar">
+          <label class="btn btn-secondary" for="input-upload-template">
+            📁 Eigenes Bild hochladen
+          </label>
+          <input id="input-upload-template" type="file" accept="image/*" class="hidden" />
+
+          <div class="url-add-group">
+            <input id="input-external-url" class="input" type="url" placeholder="https://... (Bild- oder GIF-Link einfügen)" />
+            <input id="input-external-name" class="input" type="text" maxlength="28" placeholder="Name (optional)" style="max-width: 170px;" />
+            <button id="btn-add-external-url" class="btn btn-accent" type="button">➕ Hinzufügen</button>
+          </div>
+        </div>
+
+        <div id="lobby-template-gallery" class="template-gallery"></div>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN: CREATING ==================== -->
+    <section id="screen-create" class="screen">
+      <div class="phase-bar card">
+        <div class="phase-info">
+          <span id="create-round-badge" class="badge badge-blue">Runde 1 / 3</span>
+          <span id="create-mode-badge" class="badge badge-neutral">Normal</span>
+        </div>
+        <div class="timer-pill" id="create-timer">⏱️ 60s</div>
+        <div class="phase-progress">
+          <span id="create-submitted-count">0 / 0 fertig</span>
+        </div>
+      </div>
+
+      <div class="editor-grid">
+        <!-- Meme Vorschau -->
+        <div class="card meme-preview-card">
+          <div id="editor-meme-stage" class="meme-stage style-classic">
+            <div id="editor-caption-bar" class="meme-caption-bar hidden"></div>
+            <div class="meme-image-wrap">
+              <img id="editor-template-img" src="" alt="Meme Vorlage" />
+              <div id="editor-top-text" class="meme-text meme-text-top"></div>
+              <div id="editor-bottom-text" class="meme-text meme-text-bottom"></div>
+            </div>
+          </div>
+          <div class="template-title-row">
+            <span id="editor-template-name" class="muted-text">Vorlage</span>
+            <button id="btn-reroll-template" class="btn btn-sm btn-ghost" type="button">🎲 Andere Vorlage</button>
+          </div>
+        </div>
+
+        <!-- Text-Editor -->
+        <div class="card">
+          <h2>Dein Meme-Text</h2>
+
+          <label class="field-label" for="input-top-text">Oberer Text</label>
+          <textarea id="input-top-text" class="input textarea" rows="2" maxlength="120" placeholder="Wenn der Lehrer sagt..."></textarea>
+
+          <label class="field-label" for="input-bottom-text" style="margin-top: 12px;">Unterer Text</label>
+          <textarea id="input-bottom-text" class="input textarea" rows="2" maxlength="120" placeholder="Ich warte bis es leise ist"></textarea>
+
+          <div class="settings-two-col" style="margin-top: 12px;">
+            <div>
+              <label class="field-label" for="select-caption-style">Text-Stil</label>
+              <select id="select-caption-style" class="input">
+                <option value="classic">Klassisch</option>
+                <option value="modern">Weißer Balken</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="input-font-size">Schriftgröße (<span id="font-size-label">32</span>px)</label>
+              <input id="input-font-size" type="range" min="20" max="48" value="32" class="range-input" />
+            </div>
+          </div>
+
+          <div class="editor-actions">
+            <button id="btn-submit-meme" class="btn btn-primary btn-lg btn-block" type="button">
+              ✅ Meme absenden!
+            </button>
+          </div>
+          <p id="create-waiting-hint" class="muted-text hidden" style="margin-top: 10px; text-align: center;">
+            Dein Meme ist abgeschickt! Warte auf die anderen...
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN: VOTING ==================== -->
+    <section id="screen-vote" class="screen">
+      <div class="phase-bar card">
+        <div class="phase-info">
+          <span id="vote-round-badge" class="badge badge-blue">Runde 1 / 3</span>
+          <span id="vote-index-badge" class="badge badge-yellow">Meme 1 von 4</span>
+        </div>
+        <div id="vote-author-badge" class="badge badge-neutral">Erstellt von: ???</div>
+        <div id="vote-host-controls" class="vote-host-controls hidden">
+          <button id="btn-skip-meme" class="btn btn-sm btn-danger" type="button">⏭️ Überspringen (Mod)</button>
+          <button id="btn-next-meme" class="btn btn-sm btn-primary" type="button">Nächstes Meme →</button>
+        </div>
+      </div>
+
+      <div class="vote-stage-wrap card">
+        <div id="vote-meme-stage" class="meme-stage style-classic">
+          <div id="vote-caption-bar" class="meme-caption-bar hidden"></div>
+          <div class="meme-image-wrap">
+            <img id="vote-meme-img" src="" alt="Abstimmungs-Meme" crossorigin="anonymous" />
+            <div id="vote-top-text" class="meme-text meme-text-top"></div>
+            <div id="vote-bottom-text" class="meme-text meme-text-bottom"></div>
+          </div>
+        </div>
+
+        <div id="vote-buttons-row" class="vote-buttons">
+          <button class="btn vote-btn vote-like" data-reaction="like" type="button">
+            👍 <span>Gut</span> <small>+100</small>
+          </button>
+          <button class="btn vote-btn vote-meh" data-reaction="meh" type="button">
+            😐 <span>Meh</span> <small>+25</small>
+          </button>
+          <button class="btn vote-btn vote-dislike" data-reaction="dislike" type="button">
+            👎 <span>Nope</span> <small>-25</small>
+          </button>
+          <button id="btn-vote-buddy" class="btn vote-btn vote-buddy" data-reaction="buddy" type="button">
+            ⭐ <span>Meme-Buddy</span> <small>+150</small>
+          </button>
+        </div>
+
+        <div id="vote-live-stats" class="vote-stats"></div>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN: ROUND END / PODIUM ==================== -->
+    <section id="screen-podium" class="screen">
+      <div class="card podium-card">
+        <h2 id="podium-title">🏆 Zwischenstand</h2>
+        <p id="podium-subtitle" class="muted-text"></p>
+
+        <div id="podium-top3" class="podium-top3"></div>
+
+        <ul id="podium-full-list" class="score-list"></ul>
+
+        <div id="podium-actions" class="podium-actions">
+          <button id="btn-next-round" class="btn btn-primary btn-lg hidden" type="button">
+            ▶️ Nächste Runde starten
+          </button>
+          <button id="btn-play-again" class="btn btn-primary btn-lg hidden" type="button">
+            🔄 Nochmal spielen (Lobby)
+          </button>
+          <button id="btn-back-home" class="btn btn-ghost" type="button">
+            🏠 Zur Startseite
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: SETUP & HILFE ==================== -->
+  <div id="modal-help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-help-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content card">
+      <div class="card-head">
+        <h2 id="modal-help-title">⚙️ Supabase &amp; GitHub Pages Setup</h2>
+        <button id="btn-close-help" class="btn btn-sm btn-ghost" type="button">✕</button>
+      </div>
+      <div class="help-body">
+        <p><strong>1. Supabase Datenbank einrichten (einmalig):</strong></p>
+        <p class="muted-text">
+          Öffne in deinem Supabase-Projekt den <strong>SQL Editor</strong>, füge das SQL-Skript aus <code>supabase/schema.sql</code> ein und klicke auf <strong>Run</strong>.
+        </p>
+        <div class="help-actions">
+          <button id="btn-test-supabase" class="btn btn-secondary btn-sm" type="button">🔌 Supabase-Verbindung testen</button>
+        </div>
+
+        <p style="margin-top: 16px;"><strong>2. Auf GitHub Pages hosten:</strong></p>
+        <ol class="help-list">
+          <li>Lade alle Dateien dieses Ordners in ein neues GitHub-Repository hoch.</li>
+          <li>Gehe auf GitHub zu <strong>Settings → Pages</strong>.</li>
+          <li>Wähle bei <em>Source</em> <strong>Deploy from a branch</strong> → <code>main</code> → <code>/ (root)</code>.</li>
+          <li>Teile den GitHub-Pages-Link mit deiner Klasse!</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

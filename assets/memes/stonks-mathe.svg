@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#0F172A"/>
+  <!-- Rising Chart -->
+  <polyline points="60,520 220,440 340,470 500,260 600,290 730,90" fill="none" stroke="#22C55E" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="730,90 675,115 720,155" fill="#22C55E"/>
+  <!-- Smug Suit Figure -->
+  <path d="M150 600 Q260 400 370 600 Z" fill="#1E293B" stroke="#F8FAFC" stroke-width="6"/>
+  <polygon points="245,485 260,585 275,485" fill="#EF4444"/>
+  <circle cx="260" cy="340" r="85" fill="#E2E8F0" stroke="#18181B" stroke-width="6"/>
+  <circle cx="235" cy="328" r="9" fill="#18181B"/>
+  <circle cx="290" cy="328" r="9" fill="#18181B"/>
+  <path d="M235 375 Q275 392 300 365" fill="none" stroke="#18181B" stroke-width="6" stroke-linecap="round"/>
+</svg>
