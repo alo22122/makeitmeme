@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=279" />
+  <link rel="stylesheet" href="css/style.css?v=280" />
 </head>
 <body>
   <div id="toast-container" aria-live="polite"></div>
@@ -22,6 +22,7 @@
       </div>
       <div class="topbar-actions">
         <span id="connection-badge" class="badge badge-neutral">Verbinde...</span>
+        <button id="btn-toggle-sound" class="btn btn-sm btn-ghost" type="button" title="Ton an/aus">🔊 Ton</button>
         <button id="btn-open-help" class="btn btn-sm btn-ghost" type="button">⚙️ Setup &amp; Hilfe</button>
       </div>
     </div>
@@ -306,6 +307,7 @@
             </div>
           </div>
           <p id="best-meme-meta" class="muted-text" style="margin-top: 8px;"></p>
+          <button id="btn-download-best-meme" class="btn btn-sm btn-ghost" style="margin-top: 8px;" type="button">💾 Bestes Meme speichern (PNG)</button>
         </div>
 
         <ul id="podium-full-list" class="score-list"></ul>
@@ -353,7 +355,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=279"></script>
-  <script type="module" src="js/app.js?v=279"></script>
+  <script src="config.js?v=280"></script>
+  <script type="module" src="js/app.js?v=280"></script>
 </body>
 </html>

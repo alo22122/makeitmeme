@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=279";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=279";
-import { getTemplateBoxes } from "./layouts.js?v=279";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=280";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=280";
+import { getTemplateBoxes } from "./layouts.js?v=280";
 
 // ==================== STATE ====================
 const state = {
@@ -22,6 +22,8 @@ const state = {
   activeCategory: "all",
   templateSearch: "",
   editorTexts: [],
+  soundEnabled: localStorage.getItem("mk_sound") !== "off",
+  lastBestMeme: null,
 };
 
 function getOrCreatePlayerId() {
@@ -139,6 +141,31 @@ function bindEvents() {
   $("btn-create-room").addEventListener("click", handleCreateRoom);
   $("btn-join-room").addEventListener("click", handleJoinRoom);
   $("btn-solo-demo").addEventListener("click", startSoloDemo);
+  $("input-room-code").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") handleJoinRoom();
+  });
+  $("input-player-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      if ($("input-room-code").value.trim().length >= 4) handleJoinRoom();
+      else handleCreateRoom();
+    }
+  });
+
+  const soundBtn = $("btn-toggle-sound");
+  const syncSoundBtn = () => {
+    soundBtn.textContent = state.soundEnabled ? "🔊 Ton" : "🔇 Stumm";
+  };
+  syncSoundBtn();
+  soundBtn.addEventListener("click", () => {
+    state.soundEnabled = !state.soundEnabled;
+    localStorage.setItem("mk_sound", state.soundEnabled ? "on" : "off");
+    syncSoundBtn();
+    if (state.soundEnabled) playSound("pop");
+  });
+
+  $("btn-download-best-meme").addEventListener("click", () => {
+    if (state.lastBestMeme) downloadMemeAsPng(state.lastBestMeme);
+  });
 
   $("btn-copy-code").addEventListener("click", () => {
     if (!state.room) return;
@@ -568,11 +595,33 @@ function renderTemplateGallery() {
       <img src="${escapeHtml(t.imageUrl)}" alt="${escapeHtml(t.name)}" loading="lazy" />
       <div class="template-thumb-name">${t.isCustom ? "⭐ " : ""}${escapeHtml(t.name)}</div>
     `;
+    if (t.isCustom && isHost()) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "template-del-btn";
+      delBtn.textContent = "🗑️";
+      delBtn.title = "Eigene Vorlage löschen";
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        deleteCustomTemplate(t.id);
+      });
+      card.appendChild(delBtn);
+    }
     if (isHost()) {
       card.addEventListener("click", () => toggleTemplateEnabled(t.id));
     }
     gal.appendChild(card);
   });
+}
+
+async function deleteCustomTemplate(id) {
+  if (!isHost()) return;
+  if (state.isDemo) {
+    state.customTemplates = state.customTemplates.filter((t) => t.id !== id);
+    renderTemplateGallery();
+    return;
+  }
+  await supabase.from("custom_templates").delete().eq("id", id);
 }
 
 async function saveDisabledTemplates(nextSet) {
@@ -818,15 +867,31 @@ function decodeMemeTexts(meme) {
   return [meme.top_text || "", meme.bottom_text || ""];
 }
 
+function fitBoxText(div, startSize) {
+  let size = startSize;
+  div.style.fontSize = `${size}px`;
+  // Shrink font size step by step if text overflows box width or height
+  while (size > 9 && (div.scrollHeight > div.clientHeight + 1 || div.scrollWidth > div.clientWidth + 1)) {
+    size -= 1;
+    div.style.fontSize = `${size}px`;
+  }
+}
+
+function fitAllBoxesInLayer(layer, startSize) {
+  layer.querySelectorAll(".meme-box-text").forEach((div) => {
+    fitBoxText(div, startSize);
+  });
+}
+
 function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSize) {
   const imgEl = $(`${prefix}-meme-img`) || $(`${prefix}-template-img`);
-  if (imgEl && imageUrl) imgEl.src = imageUrl;
-
   const bar = $(`${prefix}-caption-bar`);
   const layer = $(`${prefix}-boxes-layer`);
   const boxes = getTemplateBoxes(templateId);
+  const fsize = fontSize || 26;
 
   if (style === "modern") {
+    if (imgEl && imageUrl && imgEl.src !== imageUrl) imgEl.src = imageUrl;
     bar.classList.remove("hidden");
     bar.textContent = texts.map((t) => (t || "").trim()).filter(Boolean).join(" — ") || "Dein Text hier...";
     layer.innerHTML = "";
@@ -835,7 +900,6 @@ function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSiz
 
   bar.classList.add("hidden");
   layer.innerHTML = "";
-  const fsize = fontSize || 26;
 
   boxes.forEach((box, idx) => {
     const val = (texts[idx] || "").trim();
@@ -850,6 +914,29 @@ function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSiz
     div.textContent = val;
     layer.appendChild(div);
   });
+
+  if (imgEl && imageUrl) {
+    if (imgEl.src !== imageUrl) {
+      imgEl.onload = () => fitAllBoxesInLayer(layer, fsize);
+      imgEl.src = imageUrl;
+    } else if (imgEl.complete) {
+      requestAnimationFrame(() => fitAllBoxesInLayer(layer, fsize));
+    }
+  } else {
+    requestAnimationFrame(() => fitAllBoxesInLayer(layer, fsize));
+  }
+}
+
+function updateRerollButtonLabel() {
+  const btn = $("btn-reroll-template");
+  if (!btn) return;
+  if (state.rerollsLeft > 10) {
+    btn.textContent = "🎲 Andere Vorlage (∞)";
+    btn.disabled = false;
+  } else {
+    btn.textContent = `🎲 Andere Vorlage (${state.rerollsLeft}x)`;
+    btn.disabled = state.rerollsLeft <= 0;
+  }
 }
 
 function initCreatePhase() {
@@ -877,6 +964,7 @@ function initCreatePhase() {
   $("create-mode-badge").textContent = modeLabel;
 
   applyTemplateToEditor();
+  updateRerollButtonLabel();
   startCreateTimer();
 }
 
@@ -946,6 +1034,8 @@ function handleRerollTemplate() {
   state.assignedTemplate = all[Math.floor(Math.random() * all.length)];
   state.rerollsLeft--;
   applyTemplateToEditor();
+  updateRerollButtonLabel();
+  playSound("pop");
 }
 
 function startCreateTimer() {
@@ -1105,11 +1195,14 @@ function renderVotingScreen() {
   const dislikes = memeVotes.filter((v) => v.reaction === "dislike").length;
   const buddies = memeVotes.filter((v) => v.reaction === "buddy").length;
 
+  const activeVotersCount = Math.max(0, state.players.filter((p) => !p.kicked && p.id !== meme.player_id).length);
+
   $("vote-live-stats").innerHTML = `
     <span class="badge badge-ok">👍 ${likes}</span>
     <span class="badge badge-yellow">😐 ${mehs}</span>
     <span class="badge badge-neutral">👎 ${dislikes}</span>
     <span class="badge badge-blue">⭐ ${buddies}</span>
+    <span class="badge badge-neutral">Abgestimmt: ${memeVotes.length} / ${activeVotersCount}</span>
   `;
 }
 
@@ -1117,6 +1210,7 @@ async function handleVote(reaction) {
   const activeMemes = getActiveMemesForRound();
   const meme = activeMemes[state.room.current_meme_index || 0];
   if (!meme || meme.player_id === state.playerId) return;
+  playSound("pop");
 
   const pointsMap = { like: 100, meh: 25, dislike: -25, buddy: 150 };
   const points = pointsMap[reaction] ?? 0;
@@ -1286,6 +1380,7 @@ function renderPodiumScreen() {
     }
   });
 
+  state.lastBestMeme = bestMeme;
   const showcase = $("best-meme-showcase");
   if (bestMeme) {
     showcase.classList.remove("hidden");
@@ -1302,6 +1397,28 @@ function renderPodiumScreen() {
   } else {
     showcase.classList.add("hidden");
   }
+
+  if (isFinal) {
+    launchConfetti();
+    playSound("fanfare");
+  }
+}
+
+function wrapLines(ctx, text, maxW) {
+  const words = text.split(/\s+/);
+  const lines = [];
+  let current = "";
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width <= maxW || !current) {
+      current = test;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
 }
 
 function downloadMemeAsPng(meme) {
@@ -1332,7 +1449,7 @@ function downloadMemeAsPng(meme) {
     ctx.drawImage(img, 0, barHeight, w, h);
 
     if (meme.caption_style !== "modern") {
-      const fsize = Math.round(((meme.font_size || 26) / 480) * w);
+      const startSize = Math.round(((meme.font_size || 26) / 480) * w);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
@@ -1341,22 +1458,39 @@ function downloadMemeAsPng(meme) {
         if (!val) return;
         const cx = ((box.x + box.w / 2) / 100) * w;
         const cy = barHeight + ((box.y + box.h / 2) / 100) * h;
-        const maxW = (box.w / 100) * w - 8;
+        const maxW = (box.w / 100) * w - 10;
+        const maxH = (box.h / 100) * h - 6;
+        const displayVal = box.stroke ? val.toUpperCase() : val;
 
-        if (box.stroke) {
-          ctx.font = `900 ${fsize}px Impact, Anton, sans-serif`;
-          ctx.fillStyle = "#FFFFFF";
-          ctx.strokeStyle = "#000000";
-          ctx.lineWidth = Math.max(3, Math.round(fsize / 7));
-          ctx.lineJoin = "round";
-          const upper = val.toUpperCase();
-          ctx.strokeText(upper, cx, cy, maxW);
-          ctx.fillText(upper, cx, cy, maxW);
-        } else {
-          ctx.font = `800 ${fsize}px sans-serif`;
-          ctx.fillStyle = "#18181B";
-          ctx.fillText(val, cx, cy, maxW);
+        let fsize = startSize;
+        let lines = [];
+        while (fsize > 10) {
+          ctx.font = box.stroke
+            ? `900 ${fsize}px Impact, Anton, sans-serif`
+            : `800 ${fsize}px sans-serif`;
+          lines = wrapLines(ctx, displayVal, maxW);
+          const totalH = lines.length * fsize * 1.12;
+          const tooWide = lines.some((l) => ctx.measureText(l).width > maxW);
+          if (totalH <= maxH && !tooWide) break;
+          fsize -= 1;
         }
+
+        const lineH = fsize * 1.12;
+        const startY = cy - ((lines.length - 1) * lineH) / 2;
+        lines.forEach((line, lIdx) => {
+          const ly = startY + lIdx * lineH;
+          if (box.stroke) {
+            ctx.fillStyle = "#FFFFFF";
+            ctx.strokeStyle = "#000000";
+            ctx.lineWidth = Math.max(3, Math.round(fsize / 7));
+            ctx.lineJoin = "round";
+            ctx.strokeText(line, cx, ly, maxW);
+            ctx.fillText(line, cx, ly, maxW);
+          } else {
+            ctx.fillStyle = "#18181B";
+            ctx.fillText(line, cx, ly, maxW);
+          }
+        });
       });
     }
 
@@ -1368,6 +1502,57 @@ function downloadMemeAsPng(meme) {
   };
   img.onerror = () => toast("Externes Bild blockiert PNG-Export (CORS).", "error");
   img.src = meme.image_url;
+}
+
+let audioCtx = null;
+function playSound(type) {
+  if (!state.soundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!audioCtx) audioCtx = new AudioCtx();
+    const now = audioCtx.currentTime;
+
+    if (type === "pop") {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(780, now + 0.08);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    } else if (type === "fanfare") {
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + i * 0.09);
+        gain.gain.setValueAtTime(0.09, now + i * 0.09);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.35);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(now + i * 0.09);
+        osc.stop(now + i * 0.09 + 0.36);
+      });
+    }
+  } catch {
+    // ignore audio restrictions
+  }
+}
+
+function launchConfetti() {
+  const colors = ["#FF4D4D", "#FACC15", "#10B981", "#2563EB", "#EC4899"];
+  for (let i = 0; i < 42; i++) {
+    const el = document.createElement("div");
+    el.className = "confetti-piece";
+    el.style.left = `${Math.random() * 100}vw`;
+    el.style.background = colors[i % colors.length];
+    el.style.animationDelay = `${Math.random() * 0.6}s`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
 }
 
 async function handleNextRound() {
