@@ -158,9 +158,9 @@
 
         <div class="upload-bar">
           <label class="btn btn-secondary" for="input-upload-template">
-            📁 Eigenes Bild hochladen
+            📁 Eigene Bilder hochladen
           </label>
-          <input id="input-upload-template" type="file" accept="image/*" class="hidden" />
+          <input id="input-upload-template" type="file" accept="image/*" multiple class="hidden" />
 
           <div class="url-add-group">
             <input id="input-external-url" class="input" type="url" placeholder="https://... (Bild- oder GIF-Link einfügen)" />
@@ -172,6 +172,7 @@
         <div class="category-toolbar">
           <div id="template-category-tabs" class="category-tabs"></div>
           <div id="category-bulk-actions" class="category-bulk-actions">
+            <input id="input-template-search" class="input input-search" type="search" placeholder="🔍 Vorlage suchen..." />
             <button id="btn-enable-category" class="btn btn-sm btn-ghost" type="button">✅ Kategorie an</button>
             <button id="btn-disable-category" class="btn btn-sm btn-danger" type="button">🚫 Kategorie aus</button>
           </div>
@@ -287,6 +288,9 @@
         </div>
 
         <div id="vote-live-stats" class="vote-stats"></div>
+        <div style="margin-top: 12px;">
+          <button id="btn-download-vote-meme" class="btn btn-sm btn-ghost" type="button">💾 Meme als PNG speichern</button>
+        </div>
       </div>
     </section>
 
@@ -297,6 +301,19 @@
         <p id="podium-subtitle" class="muted-text"></p>
 
         <div id="podium-top3" class="podium-top3"></div>
+
+        <div id="best-meme-showcase" class="best-meme-box hidden">
+          <h3>🌟 Bestes Meme der Runde</h3>
+          <div id="best-meme-stage" class="meme-stage style-classic">
+            <div id="best-caption-bar" class="meme-caption-bar hidden"></div>
+            <div class="meme-image-wrap">
+              <img id="best-meme-img" src="" alt="Bestes Meme" />
+              <div id="best-top-text" class="meme-text meme-text-top"></div>
+              <div id="best-bottom-text" class="meme-text meme-text-bottom"></div>
+            </div>
+          </div>
+          <p id="best-meme-meta" class="muted-text" style="margin-top: 8px;"></p>
+        </div>
 
         <ul id="podium-full-list" class="score-list"></ul>
 

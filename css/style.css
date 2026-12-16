@@ -461,13 +461,24 @@ h2 {
 
 .category-bulk-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+.input-search {
+  max-width: 210px;
+  padding: 6px 12px;
+  font-size: 0.88rem;
 }
 
 .template-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
+  max-height: 440px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .template-thumb {
@@ -755,6 +766,20 @@ h2 {
   justify-content: center;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.best-meme-box {
+  margin: 18px auto 22px;
+  padding: 16px;
+  border: var(--border);
+  border-radius: 16px;
+  background: var(--surface-alt);
+  max-width: 520px;
+}
+
+.best-meme-box h3 {
+  margin: 0 0 10px;
+  font-size: 1.15rem;
 }
 
 /* Modal & Toast */

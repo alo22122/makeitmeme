@@ -19,6 +19,7 @@ const state = {
   submittedThisRound: false,
   buddyUsedThisRound: false,
   activeCategory: "all",
+  templateSearch: "",
 };
 
 function getOrCreatePlayerId() {
@@ -163,6 +164,10 @@ function bindEvents() {
   $("btn-add-external-url").addEventListener("click", handleAddExternalUrl);
   $("btn-enable-category").addEventListener("click", () => setCategoryEnabled(true));
   $("btn-disable-category").addEventListener("click", () => setCategoryEnabled(false));
+  $("input-template-search").addEventListener("input", (e) => {
+    state.templateSearch = e.target.value.trim().toLowerCase();
+    renderTemplateGallery();
+  });
 
   // Editor
   $("input-top-text").addEventListener("input", updateEditorPreview);
@@ -181,6 +186,11 @@ function bindEvents() {
   });
   $("btn-skip-meme").addEventListener("click", handleSkipMeme);
   $("btn-next-meme").addEventListener("click", handleNextMeme);
+  $("btn-download-vote-meme").addEventListener("click", () => {
+    const activeMemes = getActiveMemesForRound();
+    const meme = activeMemes[state.room?.current_meme_index || 0];
+    if (meme) downloadMemeAsPng(meme);
+  });
 
   // Podium
   $("btn-next-round").addEventListener("click", handleNextRound);
@@ -325,7 +335,13 @@ async function fetchRoomData() {
     supabase.from("votes").select("*").eq("room_id", rid).eq("round", state.room.current_round),
   ]);
 
-  if (rRes.data) state.room = rRes.data;
+  if (rRes.data) {
+    const prevDisabled = state.room?.disabled_templates;
+    state.room = rRes.data;
+    if (state.room.disabled_templates === undefined && Array.isArray(prevDisabled)) {
+      state.room.disabled_templates = prevDisabled;
+    }
+  }
   if (pRes.data) state.players = pRes.data;
   if (tRes.data) state.customTemplates = tRes.data;
   if (mRes.data) state.memes = mRes.data;
@@ -507,14 +523,16 @@ function renderTemplateGallery() {
   countBadge.textContent = `${enabledCount} / ${all.length} aktiv`;
   countBadge.className = `badge ${enabledCount > 0 ? "badge-ok" : "badge-warn"}`;
 
-  // Category tabs
+  // Category tabs with counts
   const tabsEl = $("template-category-tabs");
   tabsEl.innerHTML = "";
   TEMPLATE_CATEGORIES.forEach((cat) => {
+    const inCat = cat.id === "all" ? all : all.filter((t) => t.category === cat.id);
+    const activeInCat = inCat.filter((t) => !disabled.has(t.id)).length;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `cat-tab ${state.activeCategory === cat.id ? "active" : ""}`;
-    btn.textContent = cat.label;
+    btn.textContent = `${cat.label} (${activeInCat}/${inCat.length})`;
     btn.addEventListener("click", () => {
       state.activeCategory = cat.id;
       renderTemplateGallery();
@@ -522,16 +540,21 @@ function renderTemplateGallery() {
     tabsEl.appendChild(btn);
   });
 
-  $("category-bulk-actions").classList.toggle("hidden", !isHost());
+  $("btn-enable-category").classList.toggle("hidden", !isHost());
+  $("btn-disable-category").classList.toggle("hidden", !isHost());
 
-  const filtered = state.activeCategory === "all"
+  let filtered = state.activeCategory === "all"
     ? all
     : all.filter((t) => t.category === state.activeCategory);
+
+  if (state.templateSearch) {
+    filtered = filtered.filter((t) => t.name.toLowerCase().includes(state.templateSearch));
+  }
 
   const gal = $("lobby-template-gallery");
   gal.innerHTML = "";
   if (filtered.length === 0) {
-    gal.innerHTML = `<p class="muted-text">Noch keine Vorlagen in dieser Kategorie.</p>`;
+    gal.innerHTML = `<p class="muted-text">Keine Vorlagen gefunden.</p>`;
     return;
   }
 
@@ -621,16 +644,26 @@ async function kickPlayer(playerId) {
 
 // ==================== CUSTOM TEMPLATE UPLOADS ====================
 async function handleFileUpload(e) {
-  const file = e.target.files?.[0];
-  if (!file) return;
+  const files = Array.from(e.target.files || []);
+  if (files.length === 0) return;
 
-  try {
-    const dataUrl = await compressImageToDataUrl(file, 720);
-    const name = file.name.replace(/\.[^.]+$/, "").slice(0, 26) || "Eigenes Bild";
-    await addCustomTemplate(name, dataUrl);
-    toast("Eigene Vorlage hochgeladen!", "success");
-  } catch (err) {
-    toast("Bild konnte nicht geladen werden.", "error");
+  let uploaded = 0;
+  for (const file of files) {
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 720);
+      const name = file.name.replace(/\.[^.]+$/, "").slice(0, 26) || "Eigenes Bild";
+      await addCustomTemplate(name, dataUrl);
+      uploaded++;
+    } catch (err) {
+      // skip invalid file
+    }
+  }
+  if (uploaded > 0) {
+    toast(`${uploaded} eigene Vorlage(n) hochgeladen!`, "success");
+    state.activeCategory = "custom";
+    renderTemplateGallery();
+  } else {
+    toast("Bild(er) konnten nicht geladen werden.", "error");
   }
   e.target.value = "";
 }
@@ -1174,6 +1207,99 @@ function renderPodiumScreen() {
 
   $("btn-next-round").classList.toggle("hidden", !isHost() || isFinal);
   $("btn-play-again").classList.toggle("hidden", !isHost() || !isFinal);
+
+  // Bestes Meme der Runde anzeigen
+  const activeMemes = state.memes.filter((m) => !m.skipped);
+  let bestMeme = null;
+  let bestPoints = -Infinity;
+  activeMemes.forEach((m) => {
+    const pts = state.votes.filter((v) => v.meme_id === m.id).reduce((acc, v) => acc + v.points, 0);
+    if (pts > bestPoints) {
+      bestPoints = pts;
+      bestMeme = m;
+    }
+  });
+
+  const showcase = $("best-meme-showcase");
+  if (bestMeme) {
+    showcase.classList.remove("hidden");
+    const author = state.players.find((p) => p.id === bestMeme.player_id);
+    $("best-meme-img").src = bestMeme.image_url;
+    const bar = $("best-caption-bar");
+    const topEl = $("best-top-text");
+    const bottomEl = $("best-bottom-text");
+    if (bestMeme.caption_style === "modern") {
+      bar.classList.remove("hidden");
+      bar.textContent = [bestMeme.top_text, bestMeme.bottom_text].filter(Boolean).join(" — ");
+      topEl.textContent = "";
+      bottomEl.textContent = "";
+    } else {
+      bar.classList.add("hidden");
+      topEl.textContent = bestMeme.top_text;
+      bottomEl.textContent = bestMeme.bottom_text;
+      topEl.style.fontSize = `${bestMeme.font_size || 28}px`;
+      bottomEl.style.fontSize = `${bestMeme.font_size || 28}px`;
+    }
+    $("best-meme-meta").textContent = `Von ${author ? author.avatar + " " + author.name : "Unbekannt"} • ${bestPoints} Punkte`;
+  } else {
+    showcase.classList.add("hidden");
+  }
+}
+
+function downloadMemeAsPng(meme) {
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    const w = img.naturalWidth || 600;
+    const h = img.naturalHeight || 450;
+    const barHeight = meme.caption_style === "modern" ? 76 : 0;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h + barHeight;
+    const ctx = canvas.getContext("2d");
+
+    if (barHeight > 0) {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, w, barHeight);
+      ctx.fillStyle = "#18181B";
+      ctx.font = "800 24px sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      const txt = [meme.top_text, meme.bottom_text].filter(Boolean).join(" — ");
+      ctx.fillText(txt, 16, barHeight / 2, w - 32);
+    }
+
+    ctx.drawImage(img, 0, barHeight, w, h);
+
+    if (meme.caption_style !== "modern") {
+      const fsize = Math.round(((meme.font_size || 32) / 480) * w);
+      ctx.font = `900 ${fsize}px Impact, Anton, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = Math.max(3, Math.round(fsize / 7));
+      ctx.lineJoin = "round";
+
+      if (meme.top_text) {
+        const t = meme.top_text.toUpperCase();
+        ctx.strokeText(t, w / 2, fsize + 10, w - 24);
+        ctx.fillText(t, w / 2, fsize + 10, w - 24);
+      }
+      if (meme.bottom_text) {
+        const b = meme.bottom_text.toUpperCase();
+        ctx.strokeText(b, w / 2, h - 16, w - 24);
+        ctx.fillText(b, w / 2, h - 16, w - 24);
+      }
+    }
+
+    const link = document.createElement("a");
+    link.download = `memeklasse-${meme.template_id || "meme"}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+    toast("Meme als PNG gespeichert!", "success");
+  };
+  img.onerror = () => toast("Externes Bild blockiert PNG-Export (CORS).", "error");
+  img.src = meme.image_url;
 }
 
 async function handleNextRound() {
