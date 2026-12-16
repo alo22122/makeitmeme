@@ -217,11 +217,16 @@ h2 {
   color: var(--ink);
   background: #FFF;
   white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  min-height: 44px;
 }
 
-.btn:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0px #18181B;
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0px #18181B;
+  }
 }
 
 .btn:active:not(:disabled) {
@@ -966,7 +971,155 @@ h2 {
 }
 
 @media (max-width: 780px) {
-  .box-editor-grid {
+  .box-editor-grid, .duel-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+.meme-draw-canvas, .meme-draw-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.meme-draw-canvas.drawing-active {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.meme-stickers-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.meme-sticker-item {
+  position: absolute;
+  font-size: 2.3rem;
+  line-height: 1;
+  transform: translate(-50%, -50%);
+  user-select: none;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));
+}
+
+.meme-sticker-item.removable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.draw-toolbar {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 2px dashed #E4E4E7;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.draw-row, .sticker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-picker {
+  width: 38px;
+  height: 34px;
+  border: 2px solid #18181B;
+  border-radius: 8px;
+  padding: 2px;
+  background: #FFF;
+  cursor: pointer;
+}
+
+.live-react-bar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.floating-emoji {
+  position: fixed;
+  bottom: 24px;
+  font-size: 2.4rem;
+  z-index: 110;
+  pointer-events: none;
+  animation: floatUpEmoji 1.8s ease-out forwards;
+}
+
+@keyframes floatUpEmoji {
+  0% { transform: translateY(0) scale(0.7); opacity: 1; }
+  50% { transform: translateY(-40vh) scale(1.25); opacity: 0.95; }
+  100% { transform: translateY(-82vh) scale(1); opacity: 0; }
+}
+
+.duel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.hall-of-fame {
+  margin: 26px 0 22px;
+  text-align: left;
+}
+
+.hall-of-fame h3 {
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.hof-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.hof-card {
+  border: 2px solid #18181B;
+  border-radius: 14px;
+  padding: 10px;
+  background: #FAFAFA;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hof-card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+/* iPad & Touch Optimierungen */
+.avatar-btn, .cat-tab, .template-thumb, .vote-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.room-code-display {
+  cursor: pointer;
+}
+
+@media (max-width: 1024px) {
+  .app-shell {
+    padding: 16px 14px 48px;
+  }
+  .vote-btn {
+    min-width: 120px;
+    min-height: 52px;
+  }
+  .input, select.input, textarea.input {
+    font-size: 16px;
   }
 }

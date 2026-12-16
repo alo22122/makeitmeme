@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=281";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=281";
-import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=281";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=283";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=283";
+import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=283";
 
 // ==================== STATE ====================
 const state = {
@@ -15,6 +15,7 @@ const state = {
   votes: [],
   channel: null,
   timerInterval: null,
+  voteTimerInterval: null,
   assignedTemplate: null,
   rerollsLeft: 1,
   submittedThisRound: false,
@@ -22,6 +23,10 @@ const state = {
   activeCategory: "all",
   templateSearch: "",
   editorTexts: [],
+  editorStickers: [],
+  drawMode: false,
+  hasDrawing: false,
+  voteTime: parseInt(localStorage.getItem("mk_vote_time") || "0", 10) || 0,
   soundEnabled: localStorage.getItem("mk_sound") !== "off",
   lastBestMeme: null,
 };
@@ -187,6 +192,7 @@ function bindEvents() {
     if (state.lastBestMeme) downloadMemeAsPng(state.lastBestMeme);
   });
 
+  $("lobby-room-code").addEventListener("click", () => $("btn-copy-code").click());
   $("btn-copy-code").addEventListener("click", () => {
     if (!state.room) return;
     navigator.clipboard?.writeText(state.room.code);
@@ -206,6 +212,11 @@ function bindEvents() {
   $("select-mode").addEventListener("change", updateHostSettings);
   $("select-rounds").addEventListener("change", updateHostSettings);
   $("select-time").addEventListener("change", updateHostSettings);
+  $("select-vote-time").value = String(state.voteTime);
+  $("select-vote-time").addEventListener("change", (e) => {
+    state.voteTime = parseInt(e.target.value, 10) || 0;
+    localStorage.setItem("mk_vote_time", String(state.voteTime));
+  });
   $("btn-start-game").addEventListener("click", handleStartGame);
 
   // Template uploads & category toggles
@@ -230,13 +241,32 @@ function bindEvents() {
   $("btn-reroll-template").addEventListener("click", handleRerollTemplate);
   $("btn-submit-meme").addEventListener("click", handleSubmitMeme);
 
+  // Draw & Sticker Toolbar
+  initDrawCanvas();
+  $("btn-toggle-draw").addEventListener("click", () => {
+    state.drawMode = !state.drawMode;
+    $("btn-toggle-draw").textContent = state.drawMode ? "✏️ Zeichnen: An" : "✏️ Zeichnen: Aus";
+    $("btn-toggle-draw").classList.toggle("btn-accent", state.drawMode);
+    $("editor-draw-canvas").classList.toggle("drawing-active", state.drawMode);
+  });
+  $("btn-undo-draw").addEventListener("click", undoLastDrawStroke);
+  $("btn-clear-draw").addEventListener("click", clearEditorDrawAndStickers);
+  document.querySelectorAll(".sticker-pick").forEach((btn) => {
+    btn.addEventListener("click", () => addEditorSticker(btn.dataset.sticker));
+  });
+
   // Box Editor Modal
   bindBoxEditorEvents();
 
-  // Voting
+  // Voting & Live Reactions & 1v1 Duel
   document.querySelectorAll(".vote-btn").forEach((btn) => {
     btn.addEventListener("click", () => handleVote(btn.dataset.reaction));
   });
+  document.querySelectorAll(".live-react-btn").forEach((btn) => {
+    btn.addEventListener("click", () => sendLiveReaction(btn.dataset.emoji));
+  });
+  $("btn-duel-left").addEventListener("click", () => handleDuelVote("left"));
+  $("btn-duel-right").addEventListener("click", () => handleDuelVote("right"));
   $("btn-skip-meme").addEventListener("click", handleSkipMeme);
   $("btn-next-meme").addEventListener("click", handleNextMeme);
   $("btn-download-vote-meme").addEventListener("click", () => {
@@ -435,11 +465,15 @@ function subscribeToRoom(roomId) {
       await fetchRoomData();
       if (state.room?.status === "voting") renderVotingScreen();
     })
+    .on("broadcast", { event: "reaction" }, ({ payload }) => {
+      if (payload?.emoji) spawnFloatingEmoji(payload.emoji);
+    })
     .subscribe();
 }
 
 function leaveRoom() {
   clearInterval(state.timerInterval);
+  clearInterval(state.voteTimerInterval);
   if (state.channel && supabase) {
     supabase.removeChannel(state.channel);
   }
@@ -560,7 +594,7 @@ function renderLobby() {
   } else {
     $("host-settings-panel").classList.add("hidden");
     $("guest-waiting-panel").classList.remove("hidden");
-    const modeLabel = { normal: "Normal", same_meme: "Gleiches Meme", relaxed: "Entspannt" }[room.mode] || room.mode;
+    const modeLabel = { normal: "Normal", same_meme: "Gleiches Meme", relaxed: "Entspannt", tournament: "K.O.-Turnier" }[room.mode] || room.mode;
     $("guest-settings-summary").textContent = `Modus: ${modeLabel} • ${room.total_rounds} Runden • ${room.round_time === 0 ? "Kein Limit" : room.round_time + "s"}`;
   }
 
@@ -1099,12 +1133,12 @@ function generateBotMemes(roundNum, sharedTemplate) {
     });
 }
 
-function encodeMemeTexts(texts, color = "auto", font = "impact") {
-  return JSON.stringify({ v: 2, texts, color, font });
+function encodeMemeTexts(texts, color = "auto", font = "impact", drawing = "", stickers = []) {
+  return JSON.stringify({ v: 2, texts, color, font, drawing, stickers });
 }
 
 function decodeMemeMeta(meme) {
-  if (!meme) return { texts: [], color: "auto", font: "impact" };
+  if (!meme) return { texts: [], color: "auto", font: "impact", drawing: "", stickers: [] };
   if (typeof meme.top_text === "string" && meme.top_text.startsWith('{"v":2,')) {
     try {
       const parsed = JSON.parse(meme.top_text);
@@ -1113,17 +1147,127 @@ function decodeMemeMeta(meme) {
           texts: parsed.texts,
           color: parsed.color || "auto",
           font: parsed.font || "impact",
+          drawing: parsed.drawing || "",
+          stickers: Array.isArray(parsed.stickers) ? parsed.stickers : [],
         };
       }
     } catch {
       // fallback
     }
   }
-  return { texts: [meme.top_text || "", meme.bottom_text || ""], color: "auto", font: "impact" };
+  return { texts: [meme.top_text || "", meme.bottom_text || ""], color: "auto", font: "impact", drawing: "", stickers: [] };
 }
 
 function decodeMemeTexts(meme) {
   return decodeMemeMeta(meme).texts;
+}
+
+// ==================== DRAW & STICKERS ====================
+let drawHistory = [];
+
+function initDrawCanvas() {
+  const canvas = $("editor-draw-canvas");
+  let drawing = false;
+
+  const getPos = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  };
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!state.drawMode) return;
+    if (canvas.width !== canvas.clientWidth || canvas.height !== canvas.clientHeight) {
+      canvas.width = canvas.clientWidth || 480;
+      canvas.height = canvas.clientHeight || 360;
+    }
+    const ctx = canvas.getContext("2d");
+    drawHistory.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+    if (drawHistory.length > 20) drawHistory.shift();
+
+    drawing = true;
+    state.hasDrawing = true;
+    const pos = getPos(e);
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+    ctx.strokeStyle = $("input-draw-color").value || "#FF4D4D";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    canvas.setPointerCapture?.(e.pointerId);
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drawing || !state.drawMode) return;
+    const ctx = canvas.getContext("2d");
+    const pos = getPos(e);
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+  });
+
+  const endDraw = () => { drawing = false; };
+  canvas.addEventListener("pointerup", endDraw);
+  canvas.addEventListener("pointercancel", endDraw);
+}
+
+function undoLastDrawStroke() {
+  const canvas = $("editor-draw-canvas");
+  if (!canvas.width || !canvas.height) return;
+  const ctx = canvas.getContext("2d");
+  const prev = drawHistory.pop();
+  if (prev) {
+    ctx.putImageData(prev, 0, 0);
+  } else {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    state.hasDrawing = false;
+  }
+}
+
+function addEditorSticker(emoji) {
+  state.editorStickers.push({
+    emoji,
+    x: Math.round(35 + Math.random() * 30),
+    y: Math.round(35 + Math.random() * 30),
+  });
+  renderEditorStickers();
+  playSound("pop");
+}
+
+function renderEditorStickers() {
+  const layer = $("editor-stickers-layer");
+  layer.innerHTML = "";
+  state.editorStickers.forEach((st, idx) => {
+    const span = document.createElement("span");
+    span.className = "meme-sticker-item removable";
+    span.style.left = `${st.x}%`;
+    span.style.top = `${st.y}%`;
+    span.textContent = st.emoji;
+    span.title = "Klicken zum Entfernen";
+    span.addEventListener("click", () => {
+      state.editorStickers.splice(idx, 1);
+      renderEditorStickers();
+    });
+    layer.appendChild(span);
+  });
+}
+
+function clearEditorDrawAndStickers() {
+  const canvas = $("editor-draw-canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawHistory = [];
+  state.hasDrawing = false;
+  state.editorStickers = [];
+  renderEditorStickers();
+}
+
+function getEditorDrawingDataUrl() {
+  if (!state.hasDrawing) return "";
+  const canvas = $("editor-draw-canvas");
+  if (!canvas.width || !canvas.height) return "";
+  return canvas.toDataURL("image/png");
 }
 
 function fitBoxText(div, startSize) {
@@ -1142,12 +1286,40 @@ function fitAllBoxesInLayer(layer, startSize) {
   });
 }
 
-function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSize, color = "auto", font = "impact") {
+function renderStickersIntoLayer(layer, stickers) {
+  if (!layer) return;
+  layer.innerHTML = "";
+  (stickers || []).forEach((st) => {
+    const span = document.createElement("span");
+    span.className = "meme-sticker-item";
+    span.style.left = `${st.x}%`;
+    span.style.top = `${st.y}%`;
+    span.textContent = st.emoji;
+    layer.appendChild(span);
+  });
+}
+
+function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSize, color = "auto", font = "impact", drawing = "", stickers = []) {
   const imgEl = $(`${prefix}-meme-img`) || $(`${prefix}-template-img`);
   const bar = $(`${prefix}-caption-bar`);
   const layer = $(`${prefix}-boxes-layer`);
+  const drawImg = $(`${prefix}-draw-img`);
+  const stickerLayer = $(`${prefix}-stickers-layer`);
   const boxes = getBoxesForTemplate(templateId);
   const fsize = fontSize || 26;
+
+  if (drawImg) {
+    if (drawing) {
+      drawImg.src = drawing;
+      drawImg.classList.remove("hidden");
+    } else {
+      drawImg.src = "";
+      drawImg.classList.add("hidden");
+    }
+  }
+  if (stickerLayer && prefix !== "editor") {
+    renderStickersIntoLayer(stickerLayer, stickers);
+  }
 
   if (style === "modern") {
     if (imgEl && imageUrl && imgEl.src !== imageUrl) imgEl.src = imageUrl;
@@ -1206,6 +1378,11 @@ function updateRerollButtonLabel() {
 function initCreatePhase() {
   state.submittedThisRound = false;
   state.rerollsLeft = state.room.mode === "relaxed" ? 99 : 1;
+  state.drawMode = false;
+  $("btn-toggle-draw").textContent = "✏️ Zeichnen: Aus";
+  $("btn-toggle-draw").classList.remove("btn-accent");
+  $("editor-draw-canvas").classList.remove("drawing-active");
+  clearEditorDrawAndStickers();
 
   const pool = getEnabledTemplates();
   const all = pool.length > 0 ? pool : getAllTemplates();
@@ -1226,7 +1403,7 @@ function initCreatePhase() {
   $("create-waiting-hint").classList.add("hidden");
 
   $("create-round-badge").textContent = `Runde ${state.room.current_round} / ${state.room.total_rounds}`;
-  const modeLabel = { normal: "Normal", same_meme: "Gleiches Meme", relaxed: "Entspannt" }[state.room.mode];
+  const modeLabel = { normal: "Normal", same_meme: "Gleiches Meme", relaxed: "Entspannt", tournament: "K.O.-Turnier" }[state.room.mode];
   $("create-mode-badge").textContent = modeLabel;
 
   applyTemplateToEditor();
@@ -1308,8 +1485,24 @@ function handleRerollTemplate() {
   playSound("pop");
 }
 
+function lockEditorInputs(locked) {
+  document.querySelectorAll("#editor-inputs-container textarea").forEach((el) => {
+    el.disabled = locked;
+  });
+  $("select-caption-style").disabled = locked;
+  $("select-text-color").disabled = locked;
+  $("select-font-family").disabled = locked;
+  $("input-font-size").disabled = locked;
+  $("btn-toggle-draw").disabled = locked;
+  if (locked) {
+    state.drawMode = false;
+    $("editor-draw-canvas").classList.remove("drawing-active");
+  }
+}
+
 function startCreateTimer() {
   clearInterval(state.timerInterval);
+  lockEditorInputs(false);
   const timerEl = $("create-timer");
   if (!state.room.phase_ends_at || state.room.round_time === 0) {
     timerEl.textContent = "☕ Kein Limit";
@@ -1324,15 +1517,22 @@ function startCreateTimer() {
 
     if (remaining <= 0) {
       clearInterval(state.timerInterval);
+      lockEditorInputs(true);
       if (!state.submittedThisRound) {
+        toast("⏱️ Zeit um! Dein Meme wird automatisch gesendet.", "info");
         handleSubmitMeme(true);
-      } else if (isHost()) {
-        advanceToVoting();
+      }
+      if (isHost() && !state.isDemo) {
+        setTimeout(() => {
+          if (state.room?.status === "creating") {
+            advanceToVoting();
+          }
+        }, 1500);
       }
     }
   };
   tick();
-  state.timerInterval = setInterval(tick, 500);
+  state.timerInterval = setInterval(tick, 400);
 }
 
 async function handleSubmitMeme(isAuto = false) {
@@ -1359,7 +1559,13 @@ async function handleSubmitMeme(isAuto = false) {
     player_id: state.playerId,
     template_id: state.assignedTemplate.id,
     image_url: state.assignedTemplate.imageUrl,
-    top_text: encodeMemeTexts(cleaned, $("select-text-color").value, $("select-font-family").value),
+    top_text: encodeMemeTexts(
+      cleaned,
+      $("select-text-color").value,
+      $("select-font-family").value,
+      getEditorDrawingDataUrl(),
+      state.editorStickers
+    ),
     bottom_text: cleaned[1] || "",
     caption_style: $("select-caption-style").value,
     font_size: parseInt($("input-font-size").value, 10),
@@ -1414,9 +1620,104 @@ function getActiveMemesForRound() {
   return state.memes.filter((m) => !m.skipped);
 }
 
+let lastVoteIndex = -1;
+
+function startVoteTimer(idx) {
+  clearInterval(state.voteTimerInterval);
+  const badge = $("vote-timer-badge");
+  if (!state.voteTime || state.voteTime <= 0) {
+    badge.classList.add("hidden");
+    return;
+  }
+  if (idx === lastVoteIndex) return;
+  lastVoteIndex = idx;
+
+  let remaining = state.voteTime;
+  badge.classList.remove("hidden");
+  badge.textContent = `⏱️ ${remaining}s`;
+
+  state.voteTimerInterval = setInterval(() => {
+    remaining -= 1;
+    badge.textContent = `⏱️ ${Math.max(0, remaining)}s`;
+    if (remaining <= 0) {
+      clearInterval(state.voteTimerInterval);
+      if (isHost() && state.room?.status === "voting") {
+        handleNextMeme();
+      }
+    }
+  }, 1000);
+}
+
+function sendLiveReaction(emoji) {
+  spawnFloatingEmoji(emoji);
+  playSound("pop");
+  if (!state.isDemo && state.channel) {
+    state.channel.send({
+      type: "broadcast",
+      event: "reaction",
+      payload: { emoji },
+    });
+  }
+}
+
+function spawnFloatingEmoji(emoji) {
+  const el = document.createElement("div");
+  el.className = "floating-emoji";
+  el.textContent = emoji;
+  el.style.left = `${15 + Math.random() * 70}vw`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1900);
+}
+
 function renderVotingScreen() {
   const activeMemes = getActiveMemesForRound();
   const idx = state.room.current_meme_index || 0;
+  const isTournament = state.room.mode === "tournament";
+
+  if (isTournament) {
+    const leftIdx = idx * 2;
+    const rightIdx = idx * 2 + 1;
+    if (activeMemes.length === 0 || leftIdx >= activeMemes.length) {
+      if (isHost()) finishVotingRound();
+      return;
+    }
+    if (rightIdx >= activeMemes.length) {
+      // Odd number of memes: last meme gets bye, finish round
+      if (isHost()) finishVotingRound();
+      return;
+    }
+
+    $("vote-standard-view").classList.add("hidden");
+    $("vote-tournament-view").classList.remove("hidden");
+
+    const leftMeme = activeMemes[leftIdx];
+    const rightMeme = activeMemes[rightIdx];
+    const totalPairs = Math.floor(activeMemes.length / 2);
+
+    $("vote-round-badge").textContent = `Runde ${state.room.current_round} / ${state.room.total_rounds}`;
+    $("vote-index-badge").textContent = `Duell ${idx + 1} von ${totalPairs}`;
+    $("vote-author-badge").textContent = "🏆 1v1 K.O.-Duell";
+    $("vote-host-controls").classList.toggle("hidden", !isHost());
+    $("btn-skip-meme").classList.add("hidden");
+
+    const lMeta = decodeMemeMeta(leftMeme);
+    renderMemeIntoStage("duel-left", leftMeme.template_id, leftMeme.image_url, lMeta.texts, leftMeme.caption_style, leftMeme.font_size || 26, lMeta.color, lMeta.font, lMeta.drawing, lMeta.stickers);
+
+    const rMeta = decodeMemeMeta(rightMeme);
+    renderMemeIntoStage("duel-right", rightMeme.template_id, rightMeme.image_url, rMeta.texts, rightMeme.caption_style, rightMeme.font_size || 26, rMeta.color, rMeta.font, rMeta.drawing, rMeta.stickers);
+
+    const lVotes = state.votes.filter((v) => v.meme_id === leftMeme.id).length;
+    const rVotes = state.votes.filter((v) => v.meme_id === rightMeme.id).length;
+    $("duel-left-votes").textContent = lVotes;
+    $("duel-right-votes").textContent = rVotes;
+
+    startVoteTimer(idx);
+    return;
+  }
+
+  $("vote-standard-view").classList.remove("hidden");
+  $("vote-tournament-view").classList.add("hidden");
+  $("btn-skip-meme").classList.remove("hidden");
 
   if (activeMemes.length === 0 || idx >= activeMemes.length) {
     if (isHost()) finishVotingRound();
@@ -1445,8 +1746,12 @@ function renderVotingScreen() {
     meme.caption_style,
     meme.font_size || 26,
     meta.color,
-    meta.font
+    meta.font,
+    meta.drawing,
+    meta.stickers
   );
+
+  startVoteTimer(idx);
 
   // Own meme check
   const isOwn = meme.player_id === state.playerId;
@@ -1554,12 +1859,56 @@ async function handleSkipMeme() {
   await supabase.from("memes").update({ skipped: true }).eq("id", meme.id);
 }
 
+async function handleDuelVote(side) {
+  const activeMemes = getActiveMemesForRound();
+  const idx = state.room.current_meme_index || 0;
+  const leftMeme = activeMemes[idx * 2];
+  const rightMeme = activeMemes[idx * 2 + 1];
+  if (!leftMeme || !rightMeme) return;
+
+  const chosen = side === "left" ? leftMeme : rightMeme;
+  const other = side === "left" ? rightMeme : leftMeme;
+  playSound("pop");
+
+  if (state.isDemo) {
+    state.votes = state.votes.filter((v) => !(v.voter_id === state.playerId && (v.meme_id === leftMeme.id || v.meme_id === rightMeme.id)));
+    state.votes.push({
+      id: `duel-${chosen.id}-${state.playerId}`,
+      room_id: state.room.id,
+      round: state.room.current_round,
+      meme_id: chosen.id,
+      voter_id: state.playerId,
+      points: 150,
+      reaction: "like",
+    });
+    renderVotingScreen();
+    return;
+  }
+
+  await supabase.from("votes").delete().eq("voter_id", state.playerId).in("meme_id", [leftMeme.id, rightMeme.id]);
+  await supabase.from("votes").upsert(
+    {
+      room_id: state.room.id,
+      round: state.room.current_round,
+      meme_id: chosen.id,
+      voter_id: state.playerId,
+      points: 150,
+      reaction: "like",
+    },
+    { onConflict: "meme_id,voter_id" }
+  );
+  if (other) renderVotingScreen();
+}
+
 async function handleNextMeme() {
   if (!isHost()) return;
+  clearInterval(state.voteTimerInterval);
   const activeMemes = getActiveMemesForRound();
   const nextIdx = (state.room.current_meme_index || 0) + 1;
+  const isTournament = state.room.mode === "tournament";
+  const done = isTournament ? (nextIdx * 2 + 1 >= activeMemes.length) : (nextIdx >= activeMemes.length);
 
-  if (nextIdx >= activeMemes.length) {
+  if (done) {
     await finishVotingRound();
     return;
   }
@@ -1573,6 +1922,8 @@ async function handleNextMeme() {
 }
 
 async function finishVotingRound() {
+  clearInterval(state.voteTimerInterval);
+  lastVoteIndex = -1;
   // Tally points from this round's votes
   const roundPointsByPlayer = {};
   state.memes.forEach((m) => {
@@ -1667,11 +2018,66 @@ function renderPodiumScreen() {
       bestMeme.caption_style,
       bestMeme.font_size || 26,
       meta.color,
-      meta.font
+      meta.font,
+      meta.drawing,
+      meta.stickers
     );
     $("best-meme-meta").textContent = `Von ${author ? author.avatar + " " + author.name : "Unbekannt"} • ${bestPoints} Punkte`;
   } else {
     showcase.classList.add("hidden");
+  }
+
+  // Klassen-Meme-Galerie (Hall of Fame)
+  const hofSec = $("hall-of-fame-section");
+  const hofGrid = $("hall-of-fame-grid");
+  hofGrid.innerHTML = "";
+  if (activeMemes.length > 0) {
+    hofSec.classList.remove("hidden");
+    activeMemes.forEach((m, i) => {
+      const mAuthor = state.players.find((p) => p.id === m.player_id);
+      const pts = state.votes.filter((v) => v.meme_id === m.id).reduce((acc, v) => acc + v.points, 0);
+      const card = document.createElement("div");
+      card.className = "hof-card";
+      const prefix = `hof-${i}`;
+      card.innerHTML = `
+        <div class="hof-card-meta">
+          <span>${mAuthor ? mAuthor.avatar + " " + escapeHtml(mAuthor.name) : "Unbekannt"}</span>
+          <span>${pts} Pkt</span>
+        </div>
+        <div class="meme-stage style-classic">
+          <div id="${prefix}-caption-bar" class="meme-caption-bar hidden"></div>
+          <div class="meme-image-wrap">
+            <img id="${prefix}-meme-img" src="" alt="Meme" />
+            <img id="${prefix}-draw-img" class="meme-draw-overlay hidden" alt="" />
+            <div id="${prefix}-stickers-layer" class="meme-stickers-layer"></div>
+            <div id="${prefix}-boxes-layer" class="meme-boxes-layer"></div>
+          </div>
+        </div>
+      `;
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "btn btn-sm btn-ghost";
+      saveBtn.textContent = "💾 PNG";
+      saveBtn.addEventListener("click", () => downloadMemeAsPng(m));
+      card.appendChild(saveBtn);
+      hofGrid.appendChild(card);
+
+      const mMeta = decodeMemeMeta(m);
+      renderMemeIntoStage(
+        prefix,
+        m.template_id,
+        m.image_url,
+        mMeta.texts,
+        m.caption_style,
+        Math.min(20, m.font_size || 20),
+        mMeta.color,
+        mMeta.font,
+        mMeta.drawing,
+        mMeta.stickers
+      );
+    });
+  } else {
+    hofSec.classList.add("hidden");
   }
 
   if (isFinal) {
@@ -1703,7 +2109,7 @@ function downloadMemeAsPng(meme) {
   const boxes = getBoxesForTemplate(meme.template_id);
   const img = new Image();
   img.crossOrigin = "anonymous";
-  img.onload = () => {
+  img.onload = async () => {
     const w = img.naturalWidth || 600;
     const h = img.naturalHeight || 450;
     const barHeight = meme.caption_style === "modern" ? 76 : 0;
@@ -1724,6 +2130,29 @@ function downloadMemeAsPng(meme) {
     }
 
     ctx.drawImage(img, 0, barHeight, w, h);
+
+    // Draw freehand drawing overlay if present
+    if (meta.drawing) {
+      await new Promise((res) => {
+        const dImg = new Image();
+        dImg.onload = () => {
+          ctx.drawImage(dImg, 0, barHeight, w, h);
+          res();
+        };
+        dImg.onerror = res;
+        dImg.src = meta.drawing;
+      });
+    }
+
+    // Draw stickers if present
+    if (meta.stickers && meta.stickers.length > 0) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `${Math.round(w * 0.08)}px sans-serif`;
+      meta.stickers.forEach((st) => {
+        ctx.fillText(st.emoji, (st.x / 100) * w, barHeight + (st.y / 100) * h);
+      });
+    }
 
     if (meme.caption_style !== "modern") {
       const startSize = Math.round(((meme.font_size || 26) / 480) * w);

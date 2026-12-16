@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=281" />
+  <link rel="stylesheet" href="css/style.css?v=283" />
 </head>
 <body>
   <div id="toast-container" aria-live="polite"></div>
@@ -115,6 +115,7 @@
               <option value="normal">🎲 Normal (Jeder eigene Vorlage)</option>
               <option value="same_meme">👯 Gleiches Meme (Alle dieselbe Vorlage)</option>
               <option value="relaxed">☕ Entspannt (Kein Zeitdruck)</option>
+              <option value="tournament">🏆 K.O.-Turnier (1v1 Duell)</option>
             </select>
 
             <div class="settings-two-col">
@@ -137,6 +138,16 @@
                   <option value="0">Unbegrenzt</option>
                 </select>
               </div>
+            </div>
+
+            <div style="margin-top: 10px;">
+              <label class="field-label" for="select-vote-time">Blitz-Voting-Timer</label>
+              <select id="select-vote-time" class="input">
+                <option value="0" selected>Kein Limit (Host klickt weiter)</option>
+                <option value="10">⏱️ 10 Sekunden pro Meme</option>
+                <option value="15">⏱️ 15 Sekunden pro Meme</option>
+                <option value="20">⏱️ 20 Sekunden pro Meme</option>
+              </select>
             </div>
 
             <button id="btn-start-game" class="btn btn-primary btn-lg btn-block" style="margin-top: 18px;" type="button">
@@ -205,14 +216,36 @@
         <div class="card meme-preview-card">
           <div id="editor-meme-stage" class="meme-stage style-classic">
             <div id="editor-caption-bar" class="meme-caption-bar hidden"></div>
-            <div class="meme-image-wrap">
+            <div id="editor-image-wrap" class="meme-image-wrap">
               <img id="editor-template-img" src="" alt="Meme Vorlage" />
+              <canvas id="editor-draw-canvas" class="meme-draw-canvas"></canvas>
+              <div id="editor-stickers-layer" class="meme-stickers-layer"></div>
               <div id="editor-boxes-layer" class="meme-boxes-layer"></div>
             </div>
           </div>
           <div class="template-title-row">
             <span id="editor-template-name" class="muted-text">Vorlage</span>
             <button id="btn-reroll-template" class="btn btn-sm btn-ghost" type="button">🎲 Andere Vorlage</button>
+          </div>
+
+          <!-- Zeichen- & Sticker-Leiste -->
+          <div class="draw-toolbar">
+            <div class="draw-row">
+              <button id="btn-toggle-draw" class="btn btn-sm btn-ghost" type="button">✏️ Zeichnen: Aus</button>
+              <input id="input-draw-color" type="color" value="#FF4D4D" title="Stiftfarbe" class="color-picker" />
+              <button id="btn-undo-draw" class="btn btn-sm btn-ghost" type="button" title="Letzten Strich rückgängig">↩️ Zurück</button>
+              <button id="btn-clear-draw" class="btn btn-sm btn-danger" type="button" title="Zeichnung & Sticker löschen">🧹 Alles leeren</button>
+            </div>
+            <div class="sticker-row">
+              <span class="field-label" style="margin: 0;">Sticker:</span>
+              <button class="btn btn-sm btn-ghost sticker-pick" data-sticker="😂" type="button">😂</button>
+              <button class="btn btn-sm btn-ghost sticker-pick" data-sticker="💀" type="button">💀</button>
+              <button class="btn btn-sm btn-ghost sticker-pick" data-sticker="🔥" type="button">🔥</button>
+              <button class="btn btn-sm btn-ghost sticker-pick" data-sticker="🤡" type="button">🤡</button>
+              <button class="btn btn-sm btn-ghost sticker-pick" data-sticker="💯" type="button">💯</button>
+              <button class="btn btn-sm btn-ghost sticker-pick" data-sticker="😭" type="button">😭</button>
+              <button class="btn btn-sm btn-ghost sticker-pick" data-sticker="👑" type="button">👑</button>
+            </div>
           </div>
         </div>
 
@@ -268,12 +301,13 @@
       </div>
     </section>
 
-    <!-- ==================== SCREEN: VOTING ==================== -->
+    <!-- ==================== SCREEN: VOTING & TURNIER ==================== -->
     <section id="screen-vote" class="screen">
       <div class="phase-bar card">
         <div class="phase-info">
           <span id="vote-round-badge" class="badge badge-blue">Runde 1 / 3</span>
           <span id="vote-index-badge" class="badge badge-yellow">Meme 1 von 4</span>
+          <span id="vote-timer-badge" class="badge badge-warn hidden">⏱️ 10s</span>
         </div>
         <div id="vote-author-badge" class="badge badge-neutral">Erstellt von: ???</div>
         <div id="vote-host-controls" class="vote-host-controls hidden">
@@ -282,11 +316,14 @@
         </div>
       </div>
 
-      <div class="vote-stage-wrap card">
+      <!-- Standard Voting View -->
+      <div id="vote-standard-view" class="vote-stage-wrap card">
         <div id="vote-meme-stage" class="meme-stage style-classic">
           <div id="vote-caption-bar" class="meme-caption-bar hidden"></div>
           <div class="meme-image-wrap">
             <img id="vote-meme-img" src="" alt="Abstimmungs-Meme" />
+            <img id="vote-draw-img" class="meme-draw-overlay hidden" alt="" />
+            <div id="vote-stickers-layer" class="meme-stickers-layer"></div>
             <div id="vote-boxes-layer" class="meme-boxes-layer"></div>
           </div>
         </div>
@@ -306,9 +343,54 @@
           </button>
         </div>
 
+        <!-- Live Emoji Reactions -->
+        <div class="live-react-bar">
+          <span class="muted-text">Live-Reaktion:</span>
+          <button class="btn btn-sm btn-ghost live-react-btn" data-emoji="😂" type="button">😂</button>
+          <button class="btn btn-sm btn-ghost live-react-btn" data-emoji="🔥" type="button">🔥</button>
+          <button class="btn btn-sm btn-ghost live-react-btn" data-emoji="💀" type="button">💀</button>
+          <button class="btn btn-sm btn-ghost live-react-btn" data-emoji="👏" type="button">👏</button>
+        </div>
+
         <div id="vote-live-stats" class="vote-stats"></div>
         <div style="margin-top: 12px;">
           <button id="btn-download-vote-meme" class="btn btn-sm btn-ghost" type="button">💾 Meme als PNG speichern</button>
+        </div>
+      </div>
+
+      <!-- K.O.-Turnier 1v1 Duell View -->
+      <div id="vote-tournament-view" class="card hidden">
+        <h2 style="text-align: center; margin-bottom: 14px;">🏆 1v1 K.O.-Duell – Welches Meme ist besser?</h2>
+        <div class="duel-grid">
+          <div class="duel-side">
+            <div id="duel-left-stage" class="meme-stage style-classic">
+              <div id="duel-left-caption-bar" class="meme-caption-bar hidden"></div>
+              <div class="meme-image-wrap">
+                <img id="duel-left-meme-img" src="" alt="Duell Links" />
+                <img id="duel-left-draw-img" class="meme-draw-overlay hidden" alt="" />
+                <div id="duel-left-stickers-layer" class="meme-stickers-layer"></div>
+                <div id="duel-left-boxes-layer" class="meme-boxes-layer"></div>
+              </div>
+            </div>
+            <button id="btn-duel-left" class="btn btn-primary btn-lg btn-block" style="margin-top: 10px;" type="button">
+              👈 Links wählen (<span id="duel-left-votes">0</span>)
+            </button>
+          </div>
+
+          <div class="duel-side">
+            <div id="duel-right-stage" class="meme-stage style-classic">
+              <div id="duel-right-caption-bar" class="meme-caption-bar hidden"></div>
+              <div class="meme-image-wrap">
+                <img id="duel-right-meme-img" src="" alt="Duell Rechts" />
+                <img id="duel-right-draw-img" class="meme-draw-overlay hidden" alt="" />
+                <div id="duel-right-stickers-layer" class="meme-stickers-layer"></div>
+                <div id="duel-right-boxes-layer" class="meme-boxes-layer"></div>
+              </div>
+            </div>
+            <button id="btn-duel-right" class="btn btn-secondary btn-lg btn-block" style="margin-top: 10px;" type="button">
+              👉 Rechts wählen (<span id="duel-right-votes">0</span>)
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -327,6 +409,8 @@
             <div id="best-caption-bar" class="meme-caption-bar hidden"></div>
             <div class="meme-image-wrap">
               <img id="best-meme-img" src="" alt="Bestes Meme" />
+              <img id="best-draw-img" class="meme-draw-overlay hidden" alt="" />
+              <div id="best-stickers-layer" class="meme-stickers-layer"></div>
               <div id="best-boxes-layer" class="meme-boxes-layer"></div>
             </div>
           </div>
@@ -335,6 +419,12 @@
         </div>
 
         <ul id="podium-full-list" class="score-list"></ul>
+
+        <!-- Klassen-Meme-Galerie (Hall of Fame) -->
+        <div id="hall-of-fame-section" class="hall-of-fame hidden">
+          <h3>🖼️ Alle Memes dieser Runde</h3>
+          <div id="hall-of-fame-grid" class="hof-grid"></div>
+        </div>
 
         <div id="podium-actions" class="podium-actions">
           <button id="btn-next-round" class="btn btn-primary btn-lg hidden" type="button">
@@ -461,7 +551,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=281"></script>
-  <script type="module" src="js/app.js?v=281"></script>
+  <script src="config.js?v=283"></script>
+  <script type="module" src="js/app.js?v=283"></script>
 </body>
 </html>
