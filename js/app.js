@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=286";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=286";
-import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=286";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=287";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=287";
+import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=287";
 
 // ==================== STATE ====================
 const state = {
@@ -85,6 +85,13 @@ function getBoxesForTemplate(templateId) {
     return custom.boxes;
   }
   return getTemplateBoxes(templateId);
+}
+
+function getMemeImageUrl(meme) {
+  if (!meme) return "";
+  if (meme.image_url && meme.image_url !== "builtin") return meme.image_url;
+  const builtin = BUILTIN_TEMPLATES.find((t) => t.id === meme.template_id);
+  return builtin ? builtin.imageUrl : (meme.image_url || "");
 }
 
 function getDisabledSet() {
@@ -420,6 +427,10 @@ async function handleCreateRoom() {
   const code = generateRoomCode();
   state.playerId = getPlayerIdForRoom(code);
 
+  // Alte Räume (> 6 Std.) automatisch aufräumen, damit die DB klein bleibt
+  const sixHoursAgo = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
+  supabase.from("rooms").delete().lt("created_at", sixHoursAgo).then(() => {});
+
   const { data: room, error: roomErr } = await supabase
     .from("rooms")
     .insert({
@@ -553,31 +564,88 @@ async function fetchRoomData() {
   }
 }
 
+function upsertById(arr, item) {
+  if (!item || !item.id) return arr;
+  const idx = arr.findIndex((x) => x.id === item.id);
+  if (idx >= 0) {
+    const copy = [...arr];
+    copy[idx] = { ...copy[idx], ...item };
+    return copy;
+  }
+  return [...arr, item];
+}
+
 function subscribeToRoom(roomId) {
   if (state.channel) {
     supabase.removeChannel(state.channel);
   }
   state.channel = supabase
     .channel(`room-${roomId}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "rooms", filter: `id=eq.${roomId}` }, async () => {
-      await fetchRoomData();
-      syncUIWithRoom();
+    .on("postgres_changes", { event: "*", schema: "public", table: "rooms", filter: `id=eq.${roomId}` }, (payload) => {
+      if (payload.eventType === "DELETE") {
+        toast("Der Raum wurde geschlossen.", "info");
+        leaveRoom();
+        return;
+      }
+      if (payload.new) {
+        const prevRound = state.room?.current_round;
+        const prevDisabled = state.room?.disabled_templates;
+        const prevRerolls = state.room?.max_rerolls;
+        state.room = { ...state.room, ...payload.new };
+        if (state.room.disabled_templates === undefined && Array.isArray(prevDisabled)) {
+          state.room.disabled_templates = prevDisabled;
+        }
+        if (state.room.max_rerolls === undefined && prevRerolls !== undefined) {
+          state.room.max_rerolls = prevRerolls;
+        }
+        if (payload.new.current_round && payload.new.current_round !== prevRound) {
+          state.memes = [];
+          state.votes = [];
+        }
+        syncUIWithRoom();
+      }
     })
-    .on("postgres_changes", { event: "*", schema: "public", table: "players", filter: `room_id=eq.${roomId}` }, async () => {
-      await fetchRoomData();
-      syncUIWithRoom();
+    .on("postgres_changes", { event: "*", schema: "public", table: "players", filter: `room_id=eq.${roomId}` }, (payload) => {
+      if (payload.eventType === "DELETE" && payload.old?.id) {
+        state.players = state.players.filter((p) => p.id !== payload.old.id);
+      } else if (payload.new) {
+        state.players = upsertById(state.players, payload.new);
+        if (payload.new.id === state.playerId && payload.new.kicked) {
+          toast("Du wurdest vom Host aus dem Raum entfernt.", "error");
+          leaveRoom();
+          return;
+        }
+      }
+      if (state.room?.status === "lobby") renderLobby();
+      else if (state.room?.status === "round_end" || state.room?.status === "podium") renderPodiumScreen();
     })
-    .on("postgres_changes", { event: "*", schema: "public", table: "custom_templates", filter: `room_id=eq.${roomId}` }, async () => {
-      await fetchRoomData();
+    .on("postgres_changes", { event: "*", schema: "public", table: "custom_templates", filter: `room_id=eq.${roomId}` }, (payload) => {
+      if (payload.eventType === "DELETE" && payload.old?.id) {
+        state.customTemplates = state.customTemplates.filter((t) => t.id !== payload.old.id);
+      } else if (payload.new) {
+        state.customTemplates = upsertById(state.customTemplates, payload.new);
+      }
       renderTemplateGallery();
     })
-    .on("postgres_changes", { event: "*", schema: "public", table: "memes", filter: `room_id=eq.${roomId}` }, async () => {
-      await fetchRoomData();
-      syncUIWithRoom();
-      checkAutoAdvanceToVoting();
+    .on("postgres_changes", { event: "*", schema: "public", table: "memes", filter: `room_id=eq.${roomId}` }, (payload) => {
+      if (payload.eventType === "DELETE" && payload.old?.id) {
+        state.memes = state.memes.filter((m) => m.id !== payload.old.id);
+      } else if (payload.new && payload.new.round === state.room?.current_round) {
+        state.memes = upsertById(state.memes, payload.new);
+      }
+      if (state.room?.status === "creating") {
+        updateCreateProgress();
+        checkAutoAdvanceToVoting();
+      } else if (state.room?.status === "voting") {
+        renderVotingScreen();
+      }
     })
-    .on("postgres_changes", { event: "*", schema: "public", table: "votes", filter: `room_id=eq.${roomId}` }, async () => {
-      await fetchRoomData();
+    .on("postgres_changes", { event: "*", schema: "public", table: "votes", filter: `room_id=eq.${roomId}` }, (payload) => {
+      if (payload.eventType === "DELETE" && payload.old?.id) {
+        state.votes = state.votes.filter((v) => v.id !== payload.old.id);
+      } else if (payload.new && payload.new.round === state.room?.current_round) {
+        state.votes = upsertById(state.votes, payload.new);
+      }
       if (state.room?.status === "voting") renderVotingScreen();
     })
     .on("broadcast", { event: "reaction" }, ({ payload }) => {
@@ -1126,7 +1194,7 @@ async function handleFileUpload(e) {
   let uploaded = 0;
   for (const file of files) {
     try {
-      const dataUrl = await compressImageToDataUrl(file, 720);
+      const dataUrl = await compressImageToDataUrl(file, 480);
       const name = file.name.replace(/\.[^.]+$/, "").slice(0, 26) || "Eigenes Bild";
       await addCustomTemplate(name, dataUrl);
       uploaded++;
@@ -1193,7 +1261,7 @@ function compressImageToDataUrl(file, maxSize) {
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
+        resolve(canvas.toDataURL("image/jpeg", 0.7));
       };
       img.src = reader.result;
     };
@@ -1412,7 +1480,8 @@ function getEditorDrawingDataUrl() {
   if (!state.hasDrawing) return "";
   const canvas = $("editor-draw-canvas");
   if (!canvas.width || !canvas.height) return "";
-  return canvas.toDataURL("image/png");
+  const webp = canvas.toDataURL("image/webp", 0.65);
+  return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
 }
 
 function fitBoxText(div, startSize) {
@@ -1707,7 +1776,7 @@ async function handleSubmitMeme(isAuto = false) {
     round: state.room.current_round,
     player_id: state.playerId,
     template_id: state.assignedTemplate.id,
-    image_url: state.assignedTemplate.imageUrl,
+    image_url: state.assignedTemplate.isCustom ? state.assignedTemplate.imageUrl : "builtin",
     top_text: encodeMemeTexts(
       cleaned,
       $("select-text-color").value,
@@ -1728,7 +1797,11 @@ async function handleSubmitMeme(isAuto = false) {
     return;
   }
 
-  const { error } = await supabase.from("memes").upsert(payload, { onConflict: "room_id,round,player_id" });
+  const { data: savedMeme, error } = await supabase
+    .from("memes")
+    .upsert(payload, { onConflict: "room_id,round,player_id" })
+    .select()
+    .single();
   if (error) {
     toast(`Fehler beim Absenden: ${error.message}`, "error");
     state.submittedThisRound = false;
@@ -1736,7 +1809,9 @@ async function handleSubmitMeme(isAuto = false) {
     return;
   }
 
-  await fetchRoomData();
+  if (savedMeme) {
+    state.memes = upsertById(state.memes, savedMeme);
+  }
   updateCreateProgress();
   checkAutoAdvanceToVoting();
 }
@@ -1851,10 +1926,10 @@ function renderVotingScreen() {
     $("btn-skip-meme").classList.add("hidden");
 
     const lMeta = decodeMemeMeta(leftMeme);
-    renderMemeIntoStage("duel-left", leftMeme.template_id, leftMeme.image_url, lMeta.texts, leftMeme.caption_style, leftMeme.font_size || 26, lMeta.color, lMeta.font, lMeta.drawing, lMeta.stickers, lMeta.customBoxes);
+    renderMemeIntoStage("duel-left", leftMeme.template_id, getMemeImageUrl(leftMeme), lMeta.texts, leftMeme.caption_style, leftMeme.font_size || 26, lMeta.color, lMeta.font, lMeta.drawing, lMeta.stickers, lMeta.customBoxes);
 
     const rMeta = decodeMemeMeta(rightMeme);
-    renderMemeIntoStage("duel-right", rightMeme.template_id, rightMeme.image_url, rMeta.texts, rightMeme.caption_style, rightMeme.font_size || 26, rMeta.color, rMeta.font, rMeta.drawing, rMeta.stickers, rMeta.customBoxes);
+    renderMemeIntoStage("duel-right", rightMeme.template_id, getMemeImageUrl(rightMeme), rMeta.texts, rightMeme.caption_style, rightMeme.font_size || 26, rMeta.color, rMeta.font, rMeta.drawing, rMeta.stickers, rMeta.customBoxes);
 
     const lVotes = state.votes.filter((v) => v.meme_id === leftMeme.id).length;
     const rVotes = state.votes.filter((v) => v.meme_id === rightMeme.id).length;
@@ -1891,7 +1966,7 @@ function renderVotingScreen() {
   renderMemeIntoStage(
     "vote",
     meme.template_id,
-    meme.image_url,
+    getMemeImageUrl(meme),
     meta.texts,
     meme.caption_style,
     meme.font_size || 26,
@@ -2164,7 +2239,7 @@ function renderPodiumScreen() {
     renderMemeIntoStage(
       "best",
       bestMeme.template_id,
-      bestMeme.image_url,
+      getMemeImageUrl(bestMeme),
       meta.texts,
       bestMeme.caption_style,
       bestMeme.font_size || 26,
@@ -2218,7 +2293,7 @@ function renderPodiumScreen() {
       renderMemeIntoStage(
         prefix,
         m.template_id,
-        m.image_url,
+        getMemeImageUrl(m),
         mMeta.texts,
         m.caption_style,
         Math.min(20, m.font_size || 20),
@@ -2362,7 +2437,7 @@ function downloadMemeAsPng(meme) {
     toast("Meme als PNG gespeichert!", "success");
   };
   img.onerror = () => toast("Externes Bild blockiert PNG-Export (CORS).", "error");
-  img.src = meme.image_url;
+  img.src = getMemeImageUrl(meme);
 }
 
 let audioCtx = null;
