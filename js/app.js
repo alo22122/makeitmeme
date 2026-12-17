@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=288";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=288";
-import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=288";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=289";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=289";
+import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=289";
 
 // ==================== STATE ====================
 const state = {
@@ -124,6 +124,18 @@ async function init() {
   await loadPublicLobbies();
 }
 
+async function cleanupExpiredRooms() {
+  if (!supabase) return;
+  const now = Date.now();
+  const thirtyMinAgo = new Date(now - 30 * 60 * 1000).toISOString();
+  const tenMinAgo = new Date(now - 10 * 60 * 1000).toISOString();
+
+  await Promise.all([
+    supabase.from("rooms").delete().lt("created_at", thirtyMinAgo),
+    supabase.from("rooms").delete().eq("status", "lobby").lt("created_at", tenMinAgo),
+  ]).catch(() => {});
+}
+
 async function loadPublicLobbies() {
   const container = $("public-lobbies-list");
   if (!container) return;
@@ -133,6 +145,9 @@ async function loadPublicLobbies() {
   }
 
   try {
+    await cleanupExpiredRooms();
+    const tenMinAgoMs = Date.now() - 10 * 60 * 1000;
+
     const { data: rooms, error } = await supabase
       .from("rooms")
       .select("*")
@@ -145,7 +160,9 @@ async function loadPublicLobbies() {
       return;
     }
 
-    const visible = (rooms || []).filter((r) => r.is_public !== false);
+    const visible = (rooms || []).filter(
+      (r) => r.is_public !== false && new Date(r.created_at).getTime() > tenMinAgoMs
+    );
     await renderPublicLobbiesList(visible);
   } catch {
     container.innerHTML = `<p class="muted-text">Lobbys konnten nicht geladen werden.</p>`;
@@ -442,9 +459,8 @@ async function handleCreateRoom() {
   const code = generateRoomCode();
   state.playerId = getPlayerIdForRoom(code);
 
-  // Alte Räume (> 2 Std.) automatisch aufräumen, damit die DB klein bleibt
-  const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
-  supabase.from("rooms").delete().lt("created_at", twoHoursAgo).then(() => {});
+  // Abgelaufene Räume (> 30 Min. bzw. ungestartete Lobbys > 10 Min.) automatisch löschen
+  cleanupExpiredRooms();
 
   const { data: room, error: roomErr } = await supabase
     .from("rooms")
