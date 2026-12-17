@@ -18,6 +18,7 @@ create table if not exists public.rooms (
   current_meme_index integer not null default 0,
   max_rerolls integer not null default 1,
   is_public boolean not null default true,
+  anon_voting boolean not null default true,
   disabled_templates jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now()
 );
@@ -26,6 +27,7 @@ create table if not exists public.rooms (
 alter table public.rooms add column if not exists disabled_templates jsonb not null default '[]'::jsonb;
 alter table public.rooms add column if not exists max_rerolls integer not null default 1;
 alter table public.rooms add column if not exists is_public boolean not null default true;
+alter table public.rooms add column if not exists anon_voting boolean not null default true;
 
 -- 2. Spieler in einem Raum
 create table if not exists public.players (

@@ -94,13 +94,19 @@
     <!-- ==================== SCREEN: LOBBY ==================== -->
     <section id="screen-lobby" class="screen">
       <div class="lobby-header card">
-        <div>
-          <span class="field-label">Raumcode</span>
-          <div class="room-code-row">
-            <span id="lobby-room-code" class="room-code-display">------</span>
-            <button id="btn-copy-code" class="btn btn-sm btn-ghost" type="button">📋 Code</button>
-            <button id="btn-copy-link" class="btn btn-sm btn-ghost" type="button">🔗 Einladungslink</button>
+        <div class="lobby-code-qr-wrap">
+          <div>
+            <span class="field-label">Raumcode</span>
+            <div class="room-code-row">
+              <span id="lobby-room-code" class="room-code-display">------</span>
+              <button id="btn-copy-code" class="btn btn-sm btn-ghost" type="button">📋 Code</button>
+              <button id="btn-copy-link" class="btn btn-sm btn-ghost" type="button">🔗 Einladungslink</button>
+            </div>
           </div>
+          <button id="lobby-qr-box" class="lobby-qr-box" type="button" title="QR-Code vergrößern (für iPads)">
+            <canvas id="lobby-qr-canvas" width="84" height="84"></canvas>
+            <span>📱 QR-Code</span>
+          </button>
         </div>
         <div class="lobby-header-actions">
           <button id="btn-leave-room" class="btn btn-sm btn-danger" type="button">Raum verlassen</button>
@@ -176,6 +182,11 @@
             <label class="public-toggle-row" for="checkbox-is-public">
               <input id="checkbox-is-public" type="checkbox" checked />
               <span>🌐 In der öffentlichen Lobby-Liste anzeigen</span>
+            </label>
+
+            <label class="public-toggle-row" for="checkbox-anon-voting">
+              <input id="checkbox-anon-voting" type="checkbox" checked />
+              <span>🙈 Anonymes Voting (Autoren bis nach dem Vote geheim)</span>
             </label>
 
             <button id="btn-start-game" class="btn btn-primary btn-lg btn-block" style="margin-top: 18px;" type="button">
@@ -582,7 +593,22 @@
     </div>
   </div>
 
-  <script src="config.js?v=289"></script>
-  <script type="module" src="js/app.js?v=289"></script>
+  <!-- ==================== MODAL: QR-CODE GROSS ==================== -->
+  <div id="modal-qr" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-qr-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content card" style="text-align: center; max-width: 380px;">
+      <div class="card-head">
+        <h2 id="modal-qr-title">📱 Mit iPad scannen</h2>
+        <button id="btn-close-qr" class="btn btn-sm btn-ghost" type="button">✕</button>
+      </div>
+      <p class="muted-text">Kamera auf den QR-Code halten, um sofort beizutreten:</p>
+      <canvas id="modal-qr-canvas" width="240" height="240" style="margin: 10px auto; display: block; border: 3px solid #18181B; border-radius: 14px; background: #FFF;"></canvas>
+      <div id="modal-qr-code-text" class="room-code-display" style="display: inline-block; margin-top: 8px;">------</div>
+    </div>
+  </div>
+
+  <script src="js/qrcode.js?v=290"></script>
+  <script src="config.js?v=290"></script>
+  <script type="module" src="js/app.js?v=290"></script>
 </body>
 </html>

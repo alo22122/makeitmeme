@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=289";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=289";
-import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=289";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=290";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=290";
+import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=290";
 
 // ==================== STATE ====================
 const state = {
@@ -333,11 +333,16 @@ function bindEvents() {
     toast("Lobby-Liste aktualisiert!", "info");
   });
 
+  $("lobby-qr-box").addEventListener("click", openQrModal);
+  $("btn-close-qr").addEventListener("click", () => $("modal-qr").classList.add("hidden"));
+  $("modal-qr").querySelector(".modal-backdrop").addEventListener("click", () => $("modal-qr").classList.add("hidden"));
+
   $("select-mode").addEventListener("change", updateHostSettings);
   $("select-rounds").addEventListener("change", updateHostSettings);
   $("select-time").addEventListener("change", updateHostSettings);
   $("select-rerolls").addEventListener("change", updateHostSettings);
   $("checkbox-is-public").addEventListener("change", updateHostSettings);
+  $("checkbox-anon-voting").addEventListener("change", updateHostSettings);
   $("select-vote-time").value = String(state.voteTime);
   $("select-vote-time").addEventListener("change", (e) => {
     state.voteTime = parseInt(e.target.value, 10) || 0;
@@ -815,12 +820,47 @@ function syncUIWithRoom() {
   }
 }
 
+function drawQrToCanvas(canvas, text) {
+  if (!canvas || typeof window.qrcode !== "function") return;
+  const qr = window.qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const count = qr.getModuleCount();
+  const size = canvas.width;
+  const pad = 6;
+  const cell = (size - pad * 2) / count;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "#18181B";
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (qr.isDark(r, c)) {
+        ctx.fillRect(Math.floor(pad + c * cell), Math.floor(pad + r * cell), Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+  }
+}
+
+function getRoomInviteUrl() {
+  if (!state.room) return window.location.href;
+  return `${window.location.origin}${window.location.pathname}?room=${state.room.code}`;
+}
+
+function openQrModal() {
+  if (!state.room) return;
+  $("modal-qr-code-text").textContent = state.room.code;
+  drawQrToCanvas($("modal-qr-canvas"), getRoomInviteUrl());
+  $("modal-qr").classList.remove("hidden");
+}
+
 // ==================== LOBBY ====================
 function renderLobby() {
   const room = state.room;
   const activePlayers = state.players.filter((p) => !p.kicked);
 
   $("lobby-room-code").textContent = room.code;
+  drawQrToCanvas($("lobby-qr-canvas"), getRoomInviteUrl());
   $("lobby-player-count").textContent = activePlayers.length;
   $("lobby-host-hint").textContent = isHost() ? "👑 Du bist Host" : "Spieler";
 
@@ -853,13 +893,15 @@ function renderLobby() {
     $("select-time").value = String(room.round_time);
     $("select-rerolls").value = String(room.max_rerolls ?? 1);
     $("checkbox-is-public").checked = room.is_public !== false;
+    $("checkbox-anon-voting").checked = room.anon_voting !== false;
   } else {
     $("host-settings-panel").classList.add("hidden");
     $("guest-waiting-panel").classList.remove("hidden");
     const modeLabel = { normal: "Normal", same_meme: "Gleiches Meme", relaxed: "Entspannt", tournament: "K.O.-Turnier" }[room.mode] || room.mode;
     const rerollsVal = room.mode === "relaxed" ? 99 : (room.max_rerolls ?? 1);
     const rerollLabel = rerollsVal > 10 ? "∞" : `${rerollsVal}x`;
-    $("guest-settings-summary").textContent = `Modus: ${modeLabel} • ${room.total_rounds} Runden • ${room.round_time === 0 ? "Kein Limit" : room.round_time + "s"} • Wechsel: ${rerollLabel}`;
+    const anonLabel = room.anon_voting !== false ? "Anonym 🙈" : "Offen";
+    $("guest-settings-summary").textContent = `Modus: ${modeLabel} • ${room.total_rounds} Runden • ${room.round_time === 0 ? "Kein Limit" : room.round_time + "s"} • Wechsel: ${rerollLabel} • Voting: ${anonLabel}`;
   }
 
   renderTemplateGallery();
@@ -1234,17 +1276,19 @@ async function updateHostSettings() {
   const round_time = mode === "relaxed" ? 0 : parseInt($("select-time").value, 10);
   const max_rerolls = parseInt($("select-rerolls").value, 10);
   const is_public = $("checkbox-is-public").checked;
+  const anon_voting = $("checkbox-anon-voting").checked;
 
   state.room.mode = mode;
   state.room.total_rounds = total_rounds;
   state.room.round_time = round_time;
   state.room.max_rerolls = isNaN(max_rerolls) ? 1 : max_rerolls;
   state.room.is_public = is_public;
+  state.room.anon_voting = anon_voting;
 
   if (!state.isDemo) {
     const { error } = await supabase
       .from("rooms")
-      .update({ mode, total_rounds, round_time, max_rerolls: state.room.max_rerolls, is_public })
+      .update({ mode, total_rounds, round_time, max_rerolls: state.room.max_rerolls, is_public, anon_voting })
       .eq("id", state.room.id);
     if (error) {
       await supabase.from("rooms").update({ mode, total_rounds, round_time }).eq("id", state.room.id);
@@ -2030,7 +2074,6 @@ function renderVotingScreen() {
 
   $("vote-round-badge").textContent = `Runde ${state.room.current_round} / ${state.room.total_rounds}`;
   $("vote-index-badge").textContent = `Meme ${idx + 1} von ${activeMemes.length}`;
-  $("vote-author-badge").textContent = `Von: ${author ? author.avatar + " " + author.name : "Unbekannt"}`;
 
   if (isHost()) {
     $("vote-host-controls").classList.remove("hidden");
@@ -2055,9 +2098,16 @@ function renderVotingScreen() {
 
   startVoteTimer(idx);
 
-  // Own meme check
+  // Own meme check & Anonymous Voting
   const isOwn = meme.player_id === state.playerId;
   const myVote = state.votes.find((v) => v.meme_id === meme.id && v.voter_id === state.playerId);
+  const isAnon = state.room.anon_voting !== false;
+
+  if (isAnon && !isOwn && !myVote) {
+    $("vote-author-badge").textContent = "🙈 Von: ??? (Erst abstimmen!)";
+  } else {
+    $("vote-author-badge").textContent = `Von: ${author ? author.avatar + " " + author.name : "Unbekannt"}`;
+  }
 
   document.querySelectorAll(".vote-btn").forEach((btn) => {
     btn.disabled = isOwn;
