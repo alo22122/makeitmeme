@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=287";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=287";
-import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=287";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=288";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=288";
+import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=288";
 
 // ==================== STATE ====================
 const state = {
@@ -170,6 +170,21 @@ async function renderPublicLobbiesList(rooms) {
     if (!p.kicked) counts[p.room_id] = (counts[p.room_id] || 0) + 1;
   });
 
+  // Leere Räume (niemand mehr drin, älter als 90s) automatisch löschen
+  const nowMs = Date.now();
+  const emptyOldIds = rooms
+    .filter((r) => (counts[r.id] || 0) === 0 && (nowMs - new Date(r.created_at).getTime()) > 90 * 1000)
+    .map((r) => r.id);
+  if (emptyOldIds.length > 0) {
+    supabase.from("rooms").delete().in("id", emptyOldIds).then(() => {});
+  }
+
+  const activeRooms = rooms.filter((r) => (counts[r.id] || 0) > 0);
+  if (activeRooms.length === 0) {
+    container.innerHTML = `<p class="muted-text">Gerade keine offenen Lobbys. Erstelle einfach einen neuen Klassenraum!</p>`;
+    return;
+  }
+
   const modeNames = {
     normal: "🎲 Normal",
     same_meme: "👯 Gleiches Meme",
@@ -178,7 +193,7 @@ async function renderPublicLobbiesList(rooms) {
   };
 
   container.innerHTML = "";
-  rooms.forEach((r) => {
+  activeRooms.forEach((r) => {
     const pCount = counts[r.id] || 0;
     const card = document.createElement("div");
     card.className = "public-lobby-card";
@@ -427,9 +442,9 @@ async function handleCreateRoom() {
   const code = generateRoomCode();
   state.playerId = getPlayerIdForRoom(code);
 
-  // Alte Räume (> 6 Std.) automatisch aufräumen, damit die DB klein bleibt
-  const sixHoursAgo = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
-  supabase.from("rooms").delete().lt("created_at", sixHoursAgo).then(() => {});
+  // Alte Räume (> 2 Std.) automatisch aufräumen, damit die DB klein bleibt
+  const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  supabase.from("rooms").delete().lt("created_at", twoHoursAgo).then(() => {});
 
   const { data: room, error: roomErr } = await supabase
     .from("rooms")
@@ -654,12 +669,53 @@ function subscribeToRoom(roomId) {
     .subscribe();
 }
 
-function leaveRoom() {
+async function cleanupOnLeave(room, playerId, players) {
+  if (!room || !supabase) return;
+  const remainingOthers = players.filter((p) => !p.kicked && p.id !== playerId).length;
+  const shouldDeleteRoom = remainingOthers === 0 || (room.host_id === playerId && room.status === "podium");
+
+  try {
+    if (shouldDeleteRoom) {
+      await supabase.from("rooms").delete().eq("id", room.id);
+    } else {
+      await supabase.from("players").delete().eq("id", playerId);
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+window.addEventListener("pagehide", () => {
+  if (state.isDemo || !state.room) return;
+  const cfg = window.MEMEKLASSE_CONFIG || {};
+  if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) return;
+
+  const remainingOthers = state.players.filter((p) => !p.kicked && p.id !== state.playerId).length;
+  const shouldDeleteRoom = remainingOthers === 0 || (state.room.host_id === state.playerId && state.room.status === "podium");
+  const url = shouldDeleteRoom
+    ? `${cfg.SUPABASE_URL}/rest/v1/rooms?id=eq.${state.room.id}`
+    : `${cfg.SUPABASE_URL}/rest/v1/players?id=eq.${state.playerId}`;
+
+  fetch(url, {
+    method: "DELETE",
+    keepalive: true,
+    headers: {
+      apikey: cfg.SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}`,
+    },
+  }).catch(() => {});
+});
+
+async function leaveRoom() {
   clearInterval(state.timerInterval);
   clearInterval(state.voteTimerInterval);
   if (state.channel && supabase) {
     supabase.removeChannel(state.channel);
   }
+  const prevRoom = state.room;
+  const prevPlayers = state.players;
+  const prevIsDemo = state.isDemo;
+
   state.channel = null;
   state.room = null;
   state.players = [];
@@ -668,6 +724,10 @@ function leaveRoom() {
   state.customTemplates = [];
   state.isDemo = false;
   showScreen("screen-home");
+
+  if (!prevIsDemo && prevRoom) {
+    await cleanupOnLeave(prevRoom, state.playerId, prevPlayers);
+  }
   loadPublicLobbies();
 }
 
