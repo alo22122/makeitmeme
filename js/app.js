@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=283";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=283";
-import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=283";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=285";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=285";
+import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=285";
 
 // ==================== STATE ====================
 const state = {
@@ -212,6 +212,7 @@ function bindEvents() {
   $("select-mode").addEventListener("change", updateHostSettings);
   $("select-rounds").addEventListener("change", updateHostSettings);
   $("select-time").addEventListener("change", updateHostSettings);
+  $("select-rerolls").addEventListener("change", updateHostSettings);
   $("select-vote-time").value = String(state.voteTime);
   $("select-vote-time").addEventListener("change", (e) => {
     state.voteTime = parseInt(e.target.value, 10) || 0;
@@ -440,9 +441,13 @@ async function fetchRoomData() {
 
   if (rRes.data) {
     const prevDisabled = state.room?.disabled_templates;
+    const prevRerolls = state.room?.max_rerolls;
     state.room = rRes.data;
     if (state.room.disabled_templates === undefined && Array.isArray(prevDisabled)) {
       state.room.disabled_templates = prevDisabled;
+    }
+    if (state.room.max_rerolls === undefined && prevRerolls !== undefined) {
+      state.room.max_rerolls = prevRerolls;
     }
   }
   if (pRes.data) state.players = pRes.data;
@@ -611,11 +616,14 @@ function renderLobby() {
     $("select-mode").value = room.mode;
     $("select-rounds").value = String(room.total_rounds);
     $("select-time").value = String(room.round_time);
+    $("select-rerolls").value = String(room.max_rerolls ?? 1);
   } else {
     $("host-settings-panel").classList.add("hidden");
     $("guest-waiting-panel").classList.remove("hidden");
     const modeLabel = { normal: "Normal", same_meme: "Gleiches Meme", relaxed: "Entspannt", tournament: "K.O.-Turnier" }[room.mode] || room.mode;
-    $("guest-settings-summary").textContent = `Modus: ${modeLabel} • ${room.total_rounds} Runden • ${room.round_time === 0 ? "Kein Limit" : room.round_time + "s"}`;
+    const rerollsVal = room.mode === "relaxed" ? 99 : (room.max_rerolls ?? 1);
+    const rerollLabel = rerollsVal > 10 ? "∞" : `${rerollsVal}x`;
+    $("guest-settings-summary").textContent = `Modus: ${modeLabel} • ${room.total_rounds} Runden • ${room.round_time === 0 ? "Kein Limit" : room.round_time + "s"} • Wechsel: ${rerollLabel}`;
   }
 
   renderTemplateGallery();
@@ -974,13 +982,21 @@ async function updateHostSettings() {
   const mode = $("select-mode").value;
   const total_rounds = parseInt($("select-rounds").value, 10);
   const round_time = mode === "relaxed" ? 0 : parseInt($("select-time").value, 10);
+  const max_rerolls = parseInt($("select-rerolls").value, 10);
 
   state.room.mode = mode;
   state.room.total_rounds = total_rounds;
   state.room.round_time = round_time;
+  state.room.max_rerolls = isNaN(max_rerolls) ? 1 : max_rerolls;
 
   if (!state.isDemo) {
-    await supabase.from("rooms").update({ mode, total_rounds, round_time }).eq("id", state.room.id);
+    const { error } = await supabase
+      .from("rooms")
+      .update({ mode, total_rounds, round_time, max_rerolls: state.room.max_rerolls })
+      .eq("id", state.room.id);
+    if (error && error.message?.includes("max_rerolls")) {
+      await supabase.from("rooms").update({ mode, total_rounds, round_time }).eq("id", state.room.id);
+    }
   }
 }
 
@@ -1397,7 +1413,7 @@ function updateRerollButtonLabel() {
 
 function initCreatePhase() {
   state.submittedThisRound = false;
-  state.rerollsLeft = state.room.mode === "relaxed" ? 99 : 1;
+  state.rerollsLeft = state.room.mode === "relaxed" ? 99 : (state.room.max_rerolls ?? 1);
   state.drawMode = false;
   $("btn-toggle-draw").textContent = "✏️ Zeichnen: Aus";
   $("btn-toggle-draw").classList.remove("btn-accent");

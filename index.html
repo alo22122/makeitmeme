@@ -140,14 +140,26 @@
               </div>
             </div>
 
-            <div style="margin-top: 10px;">
-              <label class="field-label" for="select-vote-time">Blitz-Voting-Timer</label>
-              <select id="select-vote-time" class="input">
-                <option value="0" selected>Kein Limit (Host klickt weiter)</option>
-                <option value="10">⏱️ 10 Sekunden pro Meme</option>
-                <option value="15">⏱️ 15 Sekunden pro Meme</option>
-                <option value="20">⏱️ 20 Sekunden pro Meme</option>
-              </select>
+            <div class="settings-two-col" style="margin-top: 12px;">
+              <div>
+                <label class="field-label" for="select-vote-time">Blitz-Voting-Timer</label>
+                <select id="select-vote-time" class="input">
+                  <option value="0" selected>Kein Limit</option>
+                  <option value="10">⏱️ 10 Sekunden</option>
+                  <option value="15">⏱️ 15 Sekunden</option>
+                  <option value="20">⏱️ 20 Sekunden</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="select-rerolls">Vorlagen-Wechsel</label>
+                <select id="select-rerolls" class="input">
+                  <option value="0">🚫 Kein Wechsel (0x)</option>
+                  <option value="1" selected>🎲 1x pro Runde</option>
+                  <option value="2">🎲 2x pro Runde</option>
+                  <option value="3">🎲 3x pro Runde</option>
+                  <option value="99">♾️ Unbegrenzt</option>
+                </select>
+              </div>
             </div>
 
             <button id="btn-start-game" class="btn btn-primary btn-lg btn-block" style="margin-top: 18px;" type="button">
@@ -551,7 +563,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=284"></script>
-  <script type="module" src="js/app.js?v=284"></script>
+  <script src="config.js?v=285"></script>
+  <script type="module" src="js/app.js?v=285"></script>
 </body>
 </html>
