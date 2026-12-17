@@ -77,6 +77,17 @@
             </button>
           </div>
         </div>
+
+        <!-- Öffentliche Lobbys -->
+        <div class="card" style="margin-top: 6px;">
+          <div class="card-head">
+            <h2>🌐 Öffentliche Klassen-Lobbys</h2>
+            <button id="btn-refresh-lobbies" class="btn btn-sm btn-ghost" type="button">🔄 Aktualisieren</button>
+          </div>
+          <div id="public-lobbies-list" class="public-lobbies-grid">
+            <p class="muted-text">Lade offene Lobbys...</p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -162,6 +173,11 @@
               </div>
             </div>
 
+            <label class="public-toggle-row" for="checkbox-is-public">
+              <input id="checkbox-is-public" type="checkbox" checked />
+              <span>🌐 In der öffentlichen Lobby-Liste anzeigen</span>
+            </label>
+
             <button id="btn-start-game" class="btn btn-primary btn-lg btn-block" style="margin-top: 18px;" type="button">
               ▶️ Spiel starten!
             </button>
@@ -237,7 +253,10 @@
           </div>
           <div class="template-title-row">
             <span id="editor-template-name" class="muted-text">Vorlage</span>
-            <button id="btn-reroll-template" class="btn btn-sm btn-ghost" type="button">🎲 Andere Vorlage</button>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button id="btn-edit-meme-boxes" class="btn btn-sm btn-accent" type="button">📐 Textfelder anpassen</button>
+              <button id="btn-reroll-template" class="btn btn-sm btn-ghost" type="button">🎲 Andere Vorlage</button>
+            </div>
           </div>
 
           <!-- Zeichen- & Sticker-Leiste -->
@@ -563,7 +582,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=285"></script>
-  <script type="module" src="js/app.js?v=285"></script>
+  <script src="config.js?v=286"></script>
+  <script type="module" src="js/app.js?v=286"></script>
 </body>
 </html>

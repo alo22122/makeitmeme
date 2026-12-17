@@ -1123,3 +1123,44 @@ h2 {
     font-size: 16px;
   }
 }
+
+.public-lobbies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.public-lobby-card {
+  border: 2px solid #18181B;
+  border-radius: 12px;
+  padding: 12px;
+  background: #FAFAFA;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.public-lobby-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: "Fredoka", sans-serif;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.public-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.public-toggle-row input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--secondary);
+}

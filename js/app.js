@@ -1,6 +1,6 @@
-import { supabase, testSupabaseConnection } from "./supabase-client.js?v=285";
-import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=285";
-import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=285";
+import { supabase, testSupabaseConnection } from "./supabase-client.js?v=286";
+import { BUILTIN_TEMPLATES, TEMPLATE_CATEGORIES, AVATARS, BOT_PLAYERS, BOT_CAPTIONS } from "./templates.js?v=286";
+import { getTemplateBoxes, DEFAULT_BOXES } from "./layouts.js?v=286";
 
 // ==================== STATE ====================
 const state = {
@@ -23,6 +23,7 @@ const state = {
   activeCategory: "all",
   templateSearch: "",
   editorTexts: [],
+  editorCustomBoxes: null,
   editorStickers: [],
   drawMode: false,
   hasDrawing: false,
@@ -113,6 +114,85 @@ async function init() {
 
   bindEvents();
   await refreshConnectionBadge();
+  await loadPublicLobbies();
+}
+
+async function loadPublicLobbies() {
+  const container = $("public-lobbies-list");
+  if (!container) return;
+  if (!supabase) {
+    container.innerHTML = `<p class="muted-text">Supabase nicht verbunden.</p>`;
+    return;
+  }
+
+  try {
+    const { data: rooms, error } = await supabase
+      .from("rooms")
+      .select("*")
+      .eq("status", "lobby")
+      .order("created_at", { ascending: false })
+      .limit(12);
+
+    if (error) {
+      container.innerHTML = `<p class="muted-text">Lobbys konnten nicht geladen werden.</p>`;
+      return;
+    }
+
+    const visible = (rooms || []).filter((r) => r.is_public !== false);
+    await renderPublicLobbiesList(visible);
+  } catch {
+    container.innerHTML = `<p class="muted-text">Lobbys konnten nicht geladen werden.</p>`;
+  }
+}
+
+async function renderPublicLobbiesList(rooms) {
+  const container = $("public-lobbies-list");
+  if (!rooms || rooms.length === 0) {
+    container.innerHTML = `<p class="muted-text">Gerade keine offenen Lobbys. Erstelle einfach einen neuen Klassenraum!</p>`;
+    return;
+  }
+
+  const roomIds = rooms.map((r) => r.id);
+  const { data: players } = await supabase
+    .from("players")
+    .select("room_id, kicked")
+    .in("room_id", roomIds);
+
+  const counts = {};
+  (players || []).forEach((p) => {
+    if (!p.kicked) counts[p.room_id] = (counts[p.room_id] || 0) + 1;
+  });
+
+  const modeNames = {
+    normal: "🎲 Normal",
+    same_meme: "👯 Gleiches Meme",
+    relaxed: "☕ Entspannt",
+    tournament: "🏆 K.O.-Turnier",
+  };
+
+  container.innerHTML = "";
+  rooms.forEach((r) => {
+    const pCount = counts[r.id] || 0;
+    const card = document.createElement("div");
+    card.className = "public-lobby-card";
+    card.innerHTML = `
+      <div class="public-lobby-top">
+        <span>Raum ${escapeHtml(r.code)}</span>
+        <span class="badge badge-blue">${pCount} Spieler</span>
+      </div>
+      <div class="muted-text">${modeNames[r.mode] || r.mode} • ${r.total_rounds} Runden</div>
+    `;
+    const joinBtn = document.createElement("button");
+    joinBtn.type = "button";
+    joinBtn.className = "btn btn-sm btn-secondary";
+    joinBtn.textContent = "Beitreten →";
+    joinBtn.addEventListener("click", () => {
+      $("input-room-code").value = r.code;
+      handleJoinRoom();
+    });
+    card.appendChild(joinBtn);
+    container.appendChild(card);
+  });
 }
 
 async function refreshConnectionBadge() {
@@ -209,10 +289,16 @@ function bindEvents() {
   $("btn-leave-room").addEventListener("click", leaveRoom);
 
   // Host settings
+  $("btn-refresh-lobbies").addEventListener("click", async () => {
+    await loadPublicLobbies();
+    toast("Lobby-Liste aktualisiert!", "info");
+  });
+
   $("select-mode").addEventListener("change", updateHostSettings);
   $("select-rounds").addEventListener("change", updateHostSettings);
   $("select-time").addEventListener("change", updateHostSettings);
   $("select-rerolls").addEventListener("change", updateHostSettings);
+  $("checkbox-is-public").addEventListener("change", updateHostSettings);
   $("select-vote-time").value = String(state.voteTime);
   $("select-vote-time").addEventListener("change", (e) => {
     state.voteTime = parseInt(e.target.value, 10) || 0;
@@ -238,6 +324,10 @@ function bindEvents() {
   $("input-font-size").addEventListener("input", () => {
     $("font-size-label").textContent = $("input-font-size").value;
     updateEditorPreview();
+  });
+  $("btn-edit-meme-boxes").addEventListener("click", () => {
+    if (!state.assignedTemplate) return;
+    openBoxEditor(state.assignedTemplate, "meme");
   });
   $("btn-reroll-template").addEventListener("click", handleRerollTemplate);
   $("btn-submit-meme").addEventListener("click", handleSubmitMeme);
@@ -510,6 +600,7 @@ function leaveRoom() {
   state.customTemplates = [];
   state.isDemo = false;
   showScreen("screen-home");
+  loadPublicLobbies();
 }
 
 // ==================== SOLO BOT DEMO MODE ====================
@@ -617,6 +708,7 @@ function renderLobby() {
     $("select-rounds").value = String(room.total_rounds);
     $("select-time").value = String(room.round_time);
     $("select-rerolls").value = String(room.max_rerolls ?? 1);
+    $("checkbox-is-public").checked = room.is_public !== false;
   } else {
     $("host-settings-panel").classList.add("hidden");
     $("guest-waiting-panel").classList.remove("hidden");
@@ -805,9 +897,13 @@ function bindBoxEditorEvents() {
   $("btn-save-custom-boxes").addEventListener("click", saveCustomBoxes);
 }
 
-function openBoxEditor(tpl) {
+function openBoxEditor(tpl, mode = "template") {
+  boxEditor.mode = mode;
   boxEditor.templateId = tpl.id;
-  boxEditor.boxes = JSON.parse(JSON.stringify(getBoxesForTemplate(tpl.id)));
+  const sourceBoxes = mode === "meme" && state.editorCustomBoxes
+    ? state.editorCustomBoxes
+    : getBoxesForTemplate(tpl.id);
+  boxEditor.boxes = JSON.parse(JSON.stringify(sourceBoxes));
   boxEditor.selectedIdx = 0;
   $("box-editor-tpl-name").textContent = tpl.name;
   $("box-editor-img").src = tpl.imageUrl;
@@ -908,6 +1004,16 @@ function renderBoxEditorPreview() {
 }
 
 async function saveCustomBoxes() {
+  if (boxEditor.mode === "meme") {
+    state.editorCustomBoxes = JSON.parse(JSON.stringify(boxEditor.boxes));
+    state.editorTexts = state.editorCustomBoxes.map((_, i) => state.editorTexts[i] || "");
+    buildEditorInputs(state.editorCustomBoxes);
+    updateEditorPreview();
+    closeBoxEditor();
+    toast("Textfelder für dein Meme angepasst!", "success");
+    return;
+  }
+
   const tpl = state.customTemplates.find((t) => t.id === boxEditor.templateId);
   if (tpl) {
     tpl.boxes = boxEditor.boxes;
@@ -983,18 +1089,20 @@ async function updateHostSettings() {
   const total_rounds = parseInt($("select-rounds").value, 10);
   const round_time = mode === "relaxed" ? 0 : parseInt($("select-time").value, 10);
   const max_rerolls = parseInt($("select-rerolls").value, 10);
+  const is_public = $("checkbox-is-public").checked;
 
   state.room.mode = mode;
   state.room.total_rounds = total_rounds;
   state.room.round_time = round_time;
   state.room.max_rerolls = isNaN(max_rerolls) ? 1 : max_rerolls;
+  state.room.is_public = is_public;
 
   if (!state.isDemo) {
     const { error } = await supabase
       .from("rooms")
-      .update({ mode, total_rounds, round_time, max_rerolls: state.room.max_rerolls })
+      .update({ mode, total_rounds, round_time, max_rerolls: state.room.max_rerolls, is_public })
       .eq("id", state.room.id);
-    if (error && error.message?.includes("max_rerolls")) {
+    if (error) {
       await supabase.from("rooms").update({ mode, total_rounds, round_time }).eq("id", state.room.id);
     }
   }
@@ -1169,12 +1277,12 @@ function generateBotMemes(roundNum, sharedTemplate) {
     });
 }
 
-function encodeMemeTexts(texts, color = "auto", font = "impact", drawing = "", stickers = []) {
-  return JSON.stringify({ v: 2, texts, color, font, drawing, stickers });
+function encodeMemeTexts(texts, color = "auto", font = "impact", drawing = "", stickers = [], customBoxes = null) {
+  return JSON.stringify({ v: 2, texts, color, font, drawing, stickers, customBoxes });
 }
 
 function decodeMemeMeta(meme) {
-  if (!meme) return { texts: [], color: "auto", font: "impact", drawing: "", stickers: [] };
+  if (!meme) return { texts: [], color: "auto", font: "impact", drawing: "", stickers: [], customBoxes: null };
   if (typeof meme.top_text === "string" && meme.top_text.startsWith('{"v":2,')) {
     try {
       const parsed = JSON.parse(meme.top_text);
@@ -1185,13 +1293,14 @@ function decodeMemeMeta(meme) {
           font: parsed.font || "impact",
           drawing: parsed.drawing || "",
           stickers: Array.isArray(parsed.stickers) ? parsed.stickers : [],
+          customBoxes: Array.isArray(parsed.customBoxes) ? parsed.customBoxes : null,
         };
       }
     } catch {
       // fallback
     }
   }
-  return { texts: [meme.top_text || "", meme.bottom_text || ""], color: "auto", font: "impact", drawing: "", stickers: [] };
+  return { texts: [meme.top_text || "", meme.bottom_text || ""], color: "auto", font: "impact", drawing: "", stickers: [], customBoxes: null };
 }
 
 function decodeMemeTexts(meme) {
@@ -1335,13 +1444,13 @@ function renderStickersIntoLayer(layer, stickers) {
   });
 }
 
-function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSize, color = "auto", font = "impact", drawing = "", stickers = []) {
+function renderMemeIntoStage(prefix, templateId, imageUrl, texts, style, fontSize, color = "auto", font = "impact", drawing = "", stickers = [], customBoxes = null) {
   const imgEl = $(`${prefix}-meme-img`) || $(`${prefix}-template-img`);
   const bar = $(`${prefix}-caption-bar`);
   const layer = $(`${prefix}-boxes-layer`);
   const drawImg = $(`${prefix}-draw-img`);
   const stickerLayer = $(`${prefix}-stickers-layer`);
-  const boxes = getBoxesForTemplate(templateId);
+  const boxes = Array.isArray(customBoxes) && customBoxes.length > 0 ? customBoxes : getBoxesForTemplate(templateId);
   const fsize = fontSize || 26;
 
   if (drawImg) {
@@ -1450,6 +1559,7 @@ function initCreatePhase() {
 function applyTemplateToEditor() {
   const tpl = state.assignedTemplate;
   if (!tpl) return;
+  state.editorCustomBoxes = null;
   $("editor-template-img").src = tpl.imageUrl;
   $("editor-template-name").textContent = tpl.name;
 
@@ -1501,7 +1611,10 @@ function updateEditorPreview() {
     style,
     size,
     color,
-    font
+    font,
+    "",
+    [],
+    state.editorCustomBoxes
   );
 }
 
@@ -1600,7 +1713,8 @@ async function handleSubmitMeme(isAuto = false) {
       $("select-text-color").value,
       $("select-font-family").value,
       getEditorDrawingDataUrl(),
-      state.editorStickers
+      state.editorStickers,
+      state.editorCustomBoxes
     ),
     bottom_text: cleaned[1] || "",
     caption_style: $("select-caption-style").value,
@@ -1737,10 +1851,10 @@ function renderVotingScreen() {
     $("btn-skip-meme").classList.add("hidden");
 
     const lMeta = decodeMemeMeta(leftMeme);
-    renderMemeIntoStage("duel-left", leftMeme.template_id, leftMeme.image_url, lMeta.texts, leftMeme.caption_style, leftMeme.font_size || 26, lMeta.color, lMeta.font, lMeta.drawing, lMeta.stickers);
+    renderMemeIntoStage("duel-left", leftMeme.template_id, leftMeme.image_url, lMeta.texts, leftMeme.caption_style, leftMeme.font_size || 26, lMeta.color, lMeta.font, lMeta.drawing, lMeta.stickers, lMeta.customBoxes);
 
     const rMeta = decodeMemeMeta(rightMeme);
-    renderMemeIntoStage("duel-right", rightMeme.template_id, rightMeme.image_url, rMeta.texts, rightMeme.caption_style, rightMeme.font_size || 26, rMeta.color, rMeta.font, rMeta.drawing, rMeta.stickers);
+    renderMemeIntoStage("duel-right", rightMeme.template_id, rightMeme.image_url, rMeta.texts, rightMeme.caption_style, rightMeme.font_size || 26, rMeta.color, rMeta.font, rMeta.drawing, rMeta.stickers, rMeta.customBoxes);
 
     const lVotes = state.votes.filter((v) => v.meme_id === leftMeme.id).length;
     const rVotes = state.votes.filter((v) => v.meme_id === rightMeme.id).length;
@@ -1784,7 +1898,8 @@ function renderVotingScreen() {
     meta.color,
     meta.font,
     meta.drawing,
-    meta.stickers
+    meta.stickers,
+    meta.customBoxes
   );
 
   startVoteTimer(idx);
@@ -2056,7 +2171,8 @@ function renderPodiumScreen() {
       meta.color,
       meta.font,
       meta.drawing,
-      meta.stickers
+      meta.stickers,
+      meta.customBoxes
     );
     $("best-meme-meta").textContent = `Von ${author ? author.avatar + " " + author.name : "Unbekannt"} • ${bestPoints} Punkte`;
   } else {
@@ -2109,7 +2225,8 @@ function renderPodiumScreen() {
         mMeta.color,
         mMeta.font,
         mMeta.drawing,
-        mMeta.stickers
+        mMeta.stickers,
+        mMeta.customBoxes
       );
     });
   } else {
@@ -2142,7 +2259,9 @@ function wrapLines(ctx, text, maxW) {
 function downloadMemeAsPng(meme) {
   const meta = decodeMemeMeta(meme);
   const texts = meta.texts;
-  const boxes = getBoxesForTemplate(meme.template_id);
+  const boxes = Array.isArray(meta.customBoxes) && meta.customBoxes.length > 0
+    ? meta.customBoxes
+    : getBoxesForTemplate(meme.template_id);
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.onload = async () => {
